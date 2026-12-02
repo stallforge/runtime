@@ -97,10 +97,12 @@ test('two concurrent runners over a pooled second store apply each step once', {
 
 test('an advisory lock is held during a slow step and released after', { skip: skipPg }, async (t) => {
   const { store, call, connection } = await newProviderStore(t);
-  const key = Number(BigInt.asUintN(32, BigInt(lockKeyFor('core'))));
-  const classid = Number(BigInt.asUintN(32, BigInt(lockKeyFor('core')) >> 32n));
+  // Unique namespace so parallel suite migrations on "core" do not share this cluster-wide advisory key.
+  const ns = `core_lock_${Date.now().toString(36)}`;
+  const key = Number(BigInt.asUintN(32, BigInt(lockKeyFor(ns))));
+  const classid = Number(BigInt.asUintN(32, BigInt(lockKeyFor(ns)) >> 32n));
   const slow = step('0001', 'SELECT pg_sleep(1);\nCREATE TABLE slow_one (\n  id TEXT PRIMARY KEY\n);\n');
-  const running = runMigrations(store, { sources: [source('core', slow)] });
+  const running = runMigrations(store, { sources: [source(ns, slow)] });
   await new Promise((resolve) => setTimeout(resolve, 200));
   const held = await call('query', {
     connection,
