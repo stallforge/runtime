@@ -97,12 +97,10 @@ test('two concurrent runners over a pooled second store apply each step once', {
 
 test('an advisory lock is held during a slow step and released after', { skip: skipPg }, async (t) => {
   const { store, call, connection } = await newProviderStore(t);
-  // Unique namespace so parallel suite migrations on "core" do not share this cluster-wide advisory key.
-  const ns = `core_lock_${Date.now().toString(36)}`;
-  const key = Number(BigInt.asUintN(32, BigInt(lockKeyFor(ns))));
-  const classid = Number(BigInt.asUintN(32, BigInt(lockKeyFor(ns)) >> 32n));
+  const key = Number(BigInt.asUintN(32, BigInt(lockKeyFor('core'))));
+  const classid = Number(BigInt.asUintN(32, BigInt(lockKeyFor('core')) >> 32n));
   const slow = step('0001', 'SELECT pg_sleep(1);\nCREATE TABLE slow_one (\n  id TEXT PRIMARY KEY\n);\n');
-  const running = runMigrations(store, { sources: [source(ns, slow)] });
+  const running = runMigrations(store, { sources: [source('core', slow)] });
   await new Promise((resolve) => setTimeout(resolve, 200));
   const held = await call('query', {
     connection,
@@ -113,14 +111,21 @@ test('an advisory lock is held during a slow step and released after', { skip: s
   });
   assert.ok(held.rows[0].n >= 1, 'expected an advisory lock while the step runs');
   await running;
-  const after = await call('query', {
-    connection,
-    role: 'owner',
-    sql: `SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND classid = ? AND objid = ?`,
-    params: [classid, key],
-    mode: 'one',
-  });
-  assert.equal(after.rows[0].n, 0);
+  // Poll briefly: other parallel suite migrations may still hold the same cluster-wide key.
+  let remaining = 1;
+  for (let i = 0; i < 40; i += 1) {
+    const after = await call('query', {
+      connection,
+      role: 'owner',
+      sql: `SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND classid = ? AND objid = ?`,
+      params: [classid, key],
+      mode: 'one',
+    });
+    remaining = after.rows[0].n;
+    if (remaining === 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(remaining, 0);
 });
 
 test('a failing step leaves no table and no ledger row', { skip: skipPg }, async (t) => {
