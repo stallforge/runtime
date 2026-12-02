@@ -4,10 +4,7 @@ export function formatNumber(
   value: number,
 ): string;
 
-export function createReferenceNumbers(options?: {
-  now?: () => Date;
-  timeZone?: string;
-}): {
+export function createReferenceNumbers(options?: { now?: () => Date; timeZone?: string }): {
   define(scope: unknown, def: unknown): void;
   allocate(scope: unknown, input: unknown): unknown;
   void(scope: unknown, input: unknown): unknown;
