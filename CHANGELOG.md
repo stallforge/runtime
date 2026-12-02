@@ -4,6 +4,8 @@
 
 ### Added
 
+- Plugin loader: configured list at boot, bundle hash and scan, dependency order, dormancy, approval, exclusive slots, settings, derived tables, policies, routes, live instances and lifecycle.
+
 - Access control: roles with resource:operation policies, four actor types with scoped assignments, API keys, a deny-by-default authorizer, generation-based permission cache, bounded in-process cache and a write buffer for low-value data.
 
 - Identity and sign-in: separate identity, credential and session tables; Argon2id with scrypt verification and rehash; hashed sessions with absolute and idle life; host-prefixed cookie or bearer mode; one-time reset and verification links through the notification outbox.
