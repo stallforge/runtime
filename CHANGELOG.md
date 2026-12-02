@@ -4,6 +4,8 @@
 
 ### Added
 
+- Setup mode: one-time setup token, atomic first administrator (HTTP or headless environment), stage-gated routes, and permanent 404 on setup endpoints after completion.
+- Kernel assembly: wires store, keyring, vault, audit, RBAC, identity, setup, route layer, health, readiness, metrics, structured logs and ordered shutdown behind a loader factory; process entry `node src/main.mjs serve` (`npm start`) with signal handling.
 - Plugin loader: configured list at boot, bundle hash and scan, dependency order, dormancy, approval, exclusive slots, settings, derived tables, policies, routes, live instances and lifecycle.
 
 - Access control: roles with resource:operation policies, four actor types with scoped assignments, API keys, a deny-by-default authorizer, generation-based permission cache, bounded in-process cache and a write buffer for low-value data.
@@ -18,6 +20,7 @@
 ### Migration notes
 
 - Fresh installs create `system.db` under the data directory and apply core migration `0001_boot_record`.
+- Core migration `0050_setup` adds `setup_token` and `instance_stage` (empty until first boot).
 
 ### Deprecated
 

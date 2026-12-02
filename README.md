@@ -4,7 +4,7 @@ The kernel and the container image for the commerce platform. Not published to n
 
 Clone the sibling `contracts` and `plugin-sdk` repositories next to this one before installing.
 
-See [docs/configuration.md](docs/configuration.md) for environment settings.
+See [docs/configuration.md](docs/configuration.md) for environment settings and [docs/first-run.md](docs/first-run.md) for the first administrator.
 
 ## Checks
 
