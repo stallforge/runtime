@@ -74,7 +74,7 @@ export async function openPgBackend(t, { rowLevelSecurity = true } = {}) {
     local: true,
   };
 
-  const call = (handler, input) => slot.call(handler, { connection, role: 'runtime', ...input, connection });
+  const call = (handler, input) => slot.call(handler, { role: 'runtime', ...input, connection });
   const ownerCall = (handler, input) => {
     const role = handler === 'query' || handler === 'begin' || handler === 'migrate' ? 'owner' : 'runtime';
     return slot.call(handler, { ...input, connection, role });
@@ -105,13 +105,15 @@ export async function openPgBackend(t, { rowLevelSecurity = true } = {}) {
     const cleaner = await openSlot();
     try {
       if (createdRole && runtimeRole) {
-        await cleaner.call('query', {
-          connection: admin,
-          role: 'owner',
-          sql: `DROP ROLE IF EXISTS "${runtimeRole}"`,
-          params: [],
-          mode: 'run',
-        }).catch(() => {});
+        await cleaner
+          .call('query', {
+            connection: admin,
+            role: 'owner',
+            sql: `DROP ROLE IF EXISTS "${runtimeRole}"`,
+            params: [],
+            mode: 'run',
+          })
+          .catch(() => {});
       }
       await cleaner.call('query', {
         connection: admin,

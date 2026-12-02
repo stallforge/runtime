@@ -38,13 +38,17 @@ export function createPostgresDataBackend({ call, ownerCall = call, rowLevelSecu
       declared.set(plugin, new Set(tables.map((table) => table.name)));
     },
     async execute(scope, plugin, op, input) {
-      if (!OPERATIONS.includes(op)) throw new DataError('unknown_method', `data operation "${String(op)}" does not exist`, null);
+      if (!OPERATIONS.includes(op))
+        throw new DataError('unknown_method', `data operation "${String(op)}" does not exist`, null);
       const out = await guard(() => call('execute', { scope: toSlotScope(scope), plugin, operation: op, input }));
       return out.result;
     },
     async rowCount(scope, plugin, table) {
       if (!declared.get(plugin)?.has(table))
-        throw new DataError('bad_input', `table "${table}" is not declared by this plugin`, { reason: 'unknown_table', table });
+        throw new DataError('bad_input', `table "${table}" is not declared by this plugin`, {
+          reason: 'unknown_table',
+          table,
+        });
       const slot = toSlotScope(scope);
       const name = physicalTableName(plugin, table);
       return guard(async () => {

@@ -21,7 +21,8 @@ export function normalizeScope(scope) {
   if (tenant === null) throw new TenancyError('bad_scope', 'a store scope needs a tenant');
   const parts = store === null ? [tenant] : [tenant, store];
   for (const part of parts) {
-    if (typeof part !== 'string' || !ID.test(part)) throw new TenancyError('bad_scope', 'a tenant or store id is not valid');
+    if (typeof part !== 'string' || !ID.test(part))
+      throw new TenancyError('bad_scope', 'a tenant or store id is not valid');
   }
   return Object.freeze({ tenant, store: store ?? TENANT_WIDE_STORE });
 }
