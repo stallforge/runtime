@@ -8,7 +8,7 @@ import { createSettings } from '../settings/settings.mjs';
 import { createKernelExtension } from './extension.mjs';
 
 export function createKernelLoader(context, options = {}) {
-  const { config, logger, store, audit, rbac, vault, registerRoutes, clock, stage, dormancy } = context;
+  const { config, logger, store, audit, rbac, vault, registerRoutes, clock, stage, dormancy, allowRun } = context;
   const {
     network = {},
     backend = createSqliteDataBackend({ store, clock }),
@@ -46,6 +46,7 @@ export function createKernelLoader(context, options = {}) {
     clock,
     network,
     scope,
+    allowRun: allowRun ?? (() => true),
   });
   const parts = { limits, host, audit, log: logger, getLoader: () => api, config, store, stage };
   const ext = extension === null ? {} : extension(parts);

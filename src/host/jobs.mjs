@@ -19,6 +19,7 @@ export function createJobs({
   clock = () => new Date(),
   schedule = defaultSchedule,
   cancelTimer = clearNative,
+  allowRun = () => true,
 }) {
   const jobs = new Map();
   const attached = new Set();
@@ -92,6 +93,10 @@ export function createJobs({
   async function execute(job) {
     if (job.busy)
       throw new HostError('conflict', `job ${job.id} is already running`, { reason: 'job_overlap', job: job.id });
+    if (allowRun() !== true) {
+      job.last = { at: clock().toISOString(), ok: false, code: 'gate_held' };
+      return undefined;
+    }
     job.busy = true;
     try {
       const result = await call(job.plugin, job.handler, null);

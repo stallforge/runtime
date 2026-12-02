@@ -10,6 +10,8 @@ import { createAuthService } from '../auth/service.mjs';
 import { derivePaths, loadConfig } from '../config/index.mjs';
 import { createActiveStore } from '../database/active.mjs';
 import { createWriteGate } from '../gate/gate.mjs';
+import { createMaintenance } from '../gate/maintenance.mjs';
+import { createMaintenanceRoutes } from '../gate/maintenance.routes.mjs';
 import { routes as coreRoutes } from '../http/core.routes.mjs';
 import { createRouteLayer } from '../http/layer.mjs';
 import { createLifecycle } from '../http/lifecycle.mjs';
@@ -23,6 +25,7 @@ import { createActivationRoutes } from '../plugin-admin/activation.routes.mjs';
 import { createRbac } from '../rbac/index.mjs';
 import { isFirstInstall, resolveKeyring } from '../secrets/keyring.mjs';
 import { createVault } from '../secrets/vault.mjs';
+import { createSettings } from '../settings/settings.mjs';
 import { createSetup } from '../setup/setup.mjs';
 import { routes as setupRoutes } from '../setup/setup.routes.mjs';
 import { createStageState } from '../setup/stage.mjs';
@@ -154,7 +157,10 @@ export async function createKernel(options = {}) {
     let loader = null;
     /** @type {ReturnType<typeof createActivation> | null} */
     let activation = null;
+    /** @type {ReturnType<typeof createMaintenance> | null} */
+    let maintenance = null;
     const activationRoutes = createActivationRoutes(() => ({ activation }));
+    const maintenanceRoutes = createMaintenanceRoutes(() => ({ maintenance }));
 
     async function buildApp(state = {}) {
       const layer = createRouteLayer({
@@ -168,7 +174,13 @@ export async function createKernel(options = {}) {
         gate,
         services: { auth, setup, readiness, metricsToken: tokenMatcher(config.metricsToken) },
       });
-      registerRoutes(layer, [...coreRoutes, ...authRoutes, ...setupRoutes, ...activationRoutes]);
+      registerRoutes(layer, [
+        ...coreRoutes,
+        ...authRoutes,
+        ...setupRoutes,
+        ...activationRoutes,
+        ...maintenanceRoutes,
+      ]);
       registerRoutes(layer, loader?.appRoutes?.(state) ?? []);
       return { layer, routeCount: layer.routes().length };
     }
@@ -207,12 +219,18 @@ export async function createKernel(options = {}) {
         env,
         imageDir,
         imagePins,
+        allowRun: () => !gate.isHeld(),
       }),
     );
     readiness.add('plugins', async () => ({
       ok: true,
       detail: { plugins: loader.states(), restart_recommended: loader.restartRecommended() },
     }));
+    readiness.add('write-gate', async () => ({ ok: true, detail: gate.status() }));
+
+    const settings = createSettings({ audit, vault });
+    maintenance = createMaintenance({ gate, settings, store, logger });
+    await maintenance.load();
 
     activation = createActivation({
       loader,
@@ -220,23 +238,24 @@ export async function createKernel(options = {}) {
       stage,
       mode: config.activation,
     });
+    gate.addDrainable('jobs', () => loader.host.jobs.settled());
     await swap.install();
 
     // Expired sessions and old audit rows are removed on a timer that never keeps the process alive.
-    const maintenance = setInterval(() => {
+    const housekeeping = setInterval(() => {
       for (const job of [() => auth.purge(), () => audit.prune()])
         Promise.resolve()
           .then(job)
           .catch((error) => logger.warn('maintenance_failed', { error }));
     }, maintenanceMs);
-    maintenance.unref();
-    // Hooks run in reverse order of registration: maintenance, buffers, plugins, final flush, store.
+    housekeeping.unref();
+    // Hooks run in reverse order of registration: housekeeping, buffers, plugins, final flush, store.
     lifecycle.addShutdownHook('plugins', () => loader.stop(), { timeoutMs: 120_000 });
     lifecycle.addShutdownHook('flush-buffers', async () => {
       await audit.flush();
       await rbac.buffer.flush();
     });
-    lifecycle.addShutdownHook('maintenance', () => clearInterval(maintenance));
+    lifecycle.addShutdownHook('housekeeping', () => clearInterval(housekeeping));
 
     /** @type {{ host: string, port: number } | null} */
     let address = null;
@@ -284,6 +303,7 @@ export async function createKernel(options = {}) {
       gate,
       swap,
       activation,
+      maintenance,
       get layer() {
         return swap.current().layer;
       },

@@ -52,3 +52,7 @@ export function createActivationRoutes(get) {
     }),
   ];
 }
+
+export const routes = createActivationRoutes(() => {
+  throw new Error('the activation routes are not bound to the kernel');
+});

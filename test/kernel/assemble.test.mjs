@@ -76,7 +76,7 @@ test('liveness and readiness: details only for a caller with system:read', async
   assert.equal(plain.checks, undefined);
   const admin = await adminSession(h);
   const detailed = await (await h.call('GET', '/health/ready', { token: admin.token })).json();
-  assert.deepEqual(detailed.checks.map((c) => c.name).sort(), ['boot-record', 'plugins', 'store']);
+  assert.deepEqual(detailed.checks.map((c) => c.name).sort(), ['boot-record', 'plugins', 'store', 'write-gate']);
   assert.ok(detailed.checks.every((c) => c.ok === true));
 });
 
