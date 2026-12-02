@@ -4,6 +4,11 @@
 
 ### Added
 
+- Container image and compose file: Node 26 slim pinned by digest, non-root read-only root, health check, `image:build` and `smoke:container`, and an image CI job.
+- Doctor command: offline checks for configuration, store, ledger, plugins, secrets, clock and data folder; reports Node version and disabled features.
+- Host conformance on the real kernel through the kernel adapter, alongside the testkit host.
+- Configuration setting `<PREFIX>_ALLOW_UNREVIEWED_PLUGINS` (default false); doctor fails when it is true because the child-process path is not built.
+
 - Kernel guard and containment: timeouts, circuit breaker without half-open, loop and timer watches, deactivation with awaited dispose and audit while health stays green; trust rules (unreviewed refused, database provider official); boundary checks for core and core plugins; docs/trust-and-containment.md stating this is a guardrail, not a sandbox.
 - Plugin approval: operators confirm exact capabilities and domains by route or `plugin approve` command, audited; slot contract suite required when replacing a required plugin; reactivation for switched-off plugins.
 - Feature registry: authenticated `GET /api/features` lists features from active plugins only.
