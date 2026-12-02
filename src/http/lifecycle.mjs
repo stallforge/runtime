@@ -18,10 +18,15 @@ function withTimeout(promise, ms, label) {
   });
 }
 
+/**
+ * @param {{ logger?: { info: Function, warn: Function, error: Function }, drainMs?: number, hookTimeoutMs?: number }} [options]
+ */
 export function createLifecycle({ logger = silentLogger, drainMs = 25_000, hookTimeoutMs = 10_000 } = {}) {
   let state = 'starting';
   let inFlight = 0;
+  /** @type {import('node:http').Server | null} */
   let server = null;
+  /** @type {Promise<{ ok: boolean }> | null} */
   let shutdownPromise = null;
   const idleWaiters = new Set();
   const hooks = [];
@@ -87,9 +92,11 @@ export function createLifecycle({ logger = silentLogger, drainMs = 25_000, hookT
         if (inFlight === 0) for (const onIdle of [...idleWaiters]) onIdle();
       };
     },
+    /** @param {string} name @param {() => unknown} fn @param {{ timeoutMs?: number }} [options] */
     addShutdownHook(name, fn, { timeoutMs } = {}) {
       hooks.push({ name, fn, timeoutMs });
     },
+    /** @param {import('node:http').Server} value */
     attachServer(value) {
       server = value;
     },
