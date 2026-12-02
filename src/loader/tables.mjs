@@ -167,7 +167,8 @@ export async function applyTables({ store, manifest, clock = () => new Date() })
     sql: step.sql,
   }));
   try {
-    if (numbered.length > 0)
+    // PostgreSQL tables are created by the data backend's declare (slot migrate); SQLite still runs the derived steps.
+    if (numbered.length > 0 && store.kind !== 'postgres')
       await runMigrations(store, { sources: [{ namespace: `plugin:${manifest.name}`, steps: numbered }] });
   } catch (error) {
     const err = /** @type {{ code?: string, message?: string }} */ (error);
