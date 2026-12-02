@@ -39,6 +39,19 @@ test('core code that imports the test host, a plugin package, fixtures or a plug
   assert.deepEqual(checkNoPluginNames(tree(t, { 'src/ok.mjs': "export const x = 'plain';\n" })).violations, []);
 });
 
+test('session locks, named statements, listen/notify and a pg import are refused', (t) => {
+  const root = tree(t, {
+    'src/a.mjs': 'export const x = pg_advisory_lock;\n',
+    'src/b.mjs': 'await client.query("PREPARE name AS SELECT 1");\n',
+    'src/c.mjs': 'await client.query("LISTEN name");\n',
+    'src/d.mjs': "import pg from 'pg';\nexport default pg;\n",
+    'src/ok.mjs': 'export const locked = pg_advisory_xact_lock;\n',
+  });
+  const found = checkBoundaries(root).violations.join('\n');
+  for (const file of ['a', 'b', 'c', 'd']) assert.match(found, new RegExp(`src/${file}.mjs`));
+  assert.doesNotMatch(found, /src\/ok.mjs/);
+});
+
 test('a core plugin may import the SDK, small node modules and its own files and nothing else', (t) => {
   const root = tree(t, {
     'plugins/good/index.mjs':

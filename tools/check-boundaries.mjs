@@ -49,6 +49,17 @@ export const RULES = [
     check: (_file, text) =>
       specifiers(text).filter((s) => /^(?:@[^/]+\/)?plugin-(?!sdk\b)/.test(s) || /-plugin(?:\/|$)/.test(s)),
   },
+  {
+    name: 'no session-level advisory lock, named statement, listen or notify in production code; no database driver in the runtime',
+    check: (_file, text) => [
+      ...(/\b(?:pg_advisory_lock|pg_try_advisory_lock|pg_advisory_unlock)\b|\bPREPARE\s+\w+|\bDEALLOCATE\b|\b(?:LISTEN|NOTIFY)\s+\w+/.test(
+        text,
+      )
+        ? ['session lock, named statement, listen or notify']
+        : []),
+      ...specifiers(text).filter((s) => s === 'pg' || s === 'postgres' || s.startsWith('pg/')),
+    ],
+  },
 ];
 
 const NODE_ALLOWED = /^node:(buffer|util|events|path|url|assert|string_decoder)$/;
