@@ -112,8 +112,14 @@ export function createCryptoArea({ secrets }) {
   };
 }
 
-/** @param {{ audit: any, scope?: (plugin: string) => { tenant: string | null, store: string | null } }} options */
-export function createAuditArea({ audit, scope } = /** @type {{ audit: any, scope?: Function }} */ ({})) {
+/**
+ * @param {{
+ *   audit: any,
+ *   scope?: (plugin: string) => { tenant: string | null, store: string | null },
+ * }} [options]
+ */
+export function createAuditArea(options) {
+  const { audit, scope } = options ?? {};
   return {
     async call(plugin, _method, args) {
       const [input] = args;

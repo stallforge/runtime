@@ -68,7 +68,11 @@ export async function scratchDatabase(slot) {
 }
 
 /** Opens a provider store on a fresh scratch database; everything is closed and dropped when the test ends. */
-export async function newProviderStore(t, { pooled = false, role = 'owner', onHookError } = {}) {
+export async function newProviderStore(t, options = {}) {
+  const pooled = options.pooled === true;
+  /** @type {'owner' | 'runtime'} */
+  const role = options.role === 'runtime' ? 'runtime' : 'owner';
+  const onHookError = options.onHookError;
   const slot = await openSlot();
   const database = await scratchDatabase(slot);
   const connection = pooled ? database.pooledConnection : database.connection;
