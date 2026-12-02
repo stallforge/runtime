@@ -19,7 +19,7 @@ test('the kernel store is the active proxy over the SQLite store, at generation 
 });
 
 test('a provider store reads and writes real PostgreSQL through the plugin handlers', { skip: skipPg }, async (t) => {
-  const { store } = await newProviderStore(t);
+  const { store, call, connection } = await newProviderStore(t);
   assert.equal(store.kind, 'postgres');
   assert.equal(store.info.engine, 'postgres');
   assert.deepEqual(await store.get('SELECT 1 AS one'), { one: 1 });
@@ -43,6 +43,14 @@ test('a provider store reads and writes real PostgreSQL through the plugin handl
   );
   assert.deepEqual(await store.all('SELECT id FROM items ORDER BY id'), [{ id: 'a' }]);
   assert.equal(store.openTransactions(), 0);
+  const waiting = await call('query', {
+    connection,
+    role: 'owner',
+    sql: "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%'",
+    params: [],
+    mode: 'one',
+  });
+  assert.equal(waiting.rows[0].n, 0, 'a failed transaction leaves no connection waiting inside a transaction');
 });
 
 test('retargeting the kernel store to a provider store moves reads to PostgreSQL', { skip: skipPg }, async (t) => {
