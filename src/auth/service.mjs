@@ -8,6 +8,14 @@ import { createRateLimiter } from './rate-limit.mjs';
 import { createSessions } from './sessions.mjs';
 import { createSignIn } from './signin.mjs';
 
+/**
+ * @param {{
+ *   store: any, audit: any, clock?: () => Date, publicUrl?: string | null, linkBases?: object,
+ *   sessionAbsoluteMs?: any, sessionIdleMs?: any,
+ *   ipLimit?: { windowMs: number, max: number }, resetLimit?: { windowMs: number, max: number },
+ *   lockout?: any, beforeDisable?: any, afterCreate?: any,
+ * }} opts
+ */
 export function createAuthService({
   store,
   audit,

@@ -21,6 +21,7 @@ export function createPolicies({ audit, clock = () => new Date() }) {
   const stamp = () => nowIso(clock());
 
   // A manifest declares concrete policies; one that another owner already declared is refused so a plugin cannot take over a core name.
+  /** @param {any} tx @param {{ owner: string, policies: string[] | readonly string[], actor: any, requestId?: string }} input */
   async function register(tx, { owner, policies, actor, requestId }) {
     if (typeof owner !== 'string' || !OWNER.test(owner))
       throw new RbacError('rbac_invalid', 'the owner is core or a plugin name');

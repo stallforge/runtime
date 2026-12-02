@@ -50,6 +50,7 @@ export function createActors({ audit, bump, clock = () => new Date() }) {
     }
   }
 
+  /** @param {any} tx @param {{ type: string, id?: string, displayName: string, actor?: any, requestId?: string }} input */
   async function create(tx, { type, id = newId(), displayName, actor, requestId }) {
     if (!TYPES.includes(type)) throw invalid(`the actor type must be one of ${TYPES.join(', ')}`);
     if (typeof id !== 'string' || !ID.test(id)) throw invalid('the actor id is not valid');

@@ -185,6 +185,7 @@ export async function createKernel(options = {}) {
     });
     lifecycle.addShutdownHook('maintenance', () => clearInterval(maintenance));
 
+    /** @type {{ host: string, port: number } | null} */
     let address = null;
     let started = false;
     async function start({ listen = true } = {}) {

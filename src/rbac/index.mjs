@@ -8,6 +8,9 @@ import { createPolicies } from './policies.mjs';
 import { createResolver } from './resolver.mjs';
 import { createRoles } from './roles.mjs';
 
+/**
+ * @param {{ store: any, audit: any, cache?: any, clock?: () => Date, ttlSeconds?: number, bufferOptions?: object }} opts
+ */
 export function createRbac({ store, audit, cache, clock = () => new Date(), ttlSeconds = 300, bufferOptions = {} }) {
   const memory = cache ?? createMemoryCache();
   const resolver = createResolver({ store, cache: memory, ttlSeconds });

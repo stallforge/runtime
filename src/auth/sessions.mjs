@@ -18,6 +18,7 @@ const RESOLVE = `SELECT s.id, s.identity_id, s.auth_epoch AS session_epoch, s.la
   i.email, i.display_name, i.actor_type, i.email_verified, i.status, i.auth_epoch
   FROM sessions s JOIN identities i ON i.id = s.identity_id WHERE s.token_hash = ?`;
 
+/** @param {{ store: any, clock?: () => Date, absoluteMs?: any, idleMs?: any, touchMs?: any }} opts */
 export function createSessions({
   store,
   clock = () => new Date(),
