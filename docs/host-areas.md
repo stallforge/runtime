@@ -4,16 +4,16 @@ Plugins reach the kernel only through the SDK facade. Every call is checked agai
 
 ## The nineteen methods
 
-| SDK method | Host area |
-| --- | --- |
-| `data.get` / `list` / `insert` / `insert_if_absent` / `update` / `delete` / `batch` | Data backend |
-| `settings.get` | Settings (read) |
-| `crypto.hmac` / `sha256` / `randomBytes` / `compare` | Crypto |
-| `audit.record` | Audit |
-| `events.emit` / `events.on` | Events |
-| `jobs.register` / `jobs.cancel` | Jobs |
-| `network.fetch` | Network |
-| `i18n.translate` | i18n |
+| SDK method                                                                          | Host area       |
+| ----------------------------------------------------------------------------------- | --------------- |
+| `data.get` / `list` / `insert` / `insert_if_absent` / `update` / `delete` / `batch` | Data backend    |
+| `settings.get`                                                                      | Settings (read) |
+| `crypto.hmac` / `sha256` / `randomBytes` / `compare`                                | Crypto          |
+| `audit.record`                                                                      | Audit           |
+| `events.emit` / `events.on`                                                         | Events          |
+| `jobs.register` / `jobs.cancel`                                                     | Jobs            |
+| `network.fetch`                                                                     | Network         |
+| `i18n.translate`                                                                    | i18n            |
 
 ## Data API (SQLite)
 

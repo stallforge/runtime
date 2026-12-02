@@ -4,6 +4,10 @@
 
 ### Added
 
+- Kernel guard and containment: timeouts, circuit breaker without half-open, loop and timer watches, deactivation with awaited dispose and audit while health stays green; trust rules (unreviewed refused, database provider official); boundary checks for core and core plugins; docs/trust-and-containment.md stating this is a guardrail, not a sandbox.
+- Plugin approval: operators confirm exact capabilities and domains by route or `plugin approve` command, audited; slot contract suite required when replacing a required plugin; reactivation for switched-off plugins.
+- Feature registry: authenticated `GET /api/features` lists features from active plugins only.
+
 - Host areas and SQLite data backend: nineteen SDK methods enforced on the host, scoped plugin tables, secrets write-only for plugins, outbound http with declared domains, events, jobs, inbound webhooks, and the kernel loader adapter.
 - Setup mode: one-time setup token, atomic first administrator (HTTP or headless environment), stage-gated routes, and permanent 404 on setup endpoints after completion.
 - Kernel assembly: wires store, keyring, vault, audit, RBAC, identity, setup, route layer, health, readiness, metrics, structured logs and ordered shutdown behind a loader factory; process entry `node src/main.mjs serve` (`npm start`) with signal handling.
