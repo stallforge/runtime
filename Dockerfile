@@ -1,13 +1,8 @@
-# Build stage: the runtime sits next to the packages it links, as in a development checkout (see tools/image-context.mjs).
+# Build stage: install production dependencies from the lock file (registry packages).
 # Base image pinned by exact Node 26 patch and digest read from the registry.
 FROM node:26.13.0-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072 AS build
 WORKDIR /srv
 COPY . /srv/
-# Install each linked package so `#contracts` and package imports resolve inside the siblings.
-WORKDIR /srv/contracts
-RUN npm ci --omit=dev --ignore-scripts
-WORKDIR /srv/plugin-sdk
-RUN npm ci --omit=dev --ignore-scripts
 WORKDIR /srv/runtime
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
