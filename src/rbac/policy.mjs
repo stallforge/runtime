@@ -22,6 +22,7 @@ export function policyMatches(held, needed) {
   return have.resource === want.resource && (have.operation === '*' || have.operation === want.operation);
 }
 
+/** @param {string | null | undefined} [tenantId] @param {string | null | undefined} [storeId] */
 export function scopeKeyOf(tenantId = null, storeId = null) {
   if (storeId !== null) return tenantId !== null ? `tenant:${tenantId}/store:${storeId}` : `store:${storeId}`;
   return tenantId !== null ? `tenant:${tenantId}` : 'platform';
