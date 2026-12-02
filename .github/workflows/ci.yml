@@ -48,6 +48,7 @@ jobs:
       - run: npm run plan-ids:check
       - run: npm run check:deps
       - run: npm run check:routes
+      - run: npm run check:boundaries
       - run: npm run check:sqlite-api
       - run: npm test
       - name: Audit production dependencies

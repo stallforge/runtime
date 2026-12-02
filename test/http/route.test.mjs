@@ -5,7 +5,6 @@ import { defineRoute, isRoute } from '../../src/http/route.mjs';
 import { as, makeLayer } from './helpers.mjs';
 
 const okHandler = async () => ({ body: { ok: true } });
-const closed = { type: 'object', additionalProperties: false, properties: {} };
 
 test('missing policy is null; the three forms are accepted', () => {
   assert.equal(defineRoute({ method: 'GET', path: '/a', stages: ['system'], handler: okHandler }).policy, null);
