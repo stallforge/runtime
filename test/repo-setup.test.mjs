@@ -56,7 +56,7 @@ test('aliases, scripts, ignore lines, hook and readme are in place', {
     assert.equal(typeof pkg.scripts[name], 'string', name);
   }
   const lines = read('.gitignore').split('\n');
-  for (const line of ['data/', '*.db', 'master.key', '.local/']) assert.ok(lines.includes(line), line);
+  for (const line of ['/data/', '*.db', 'master.key', '.local/']) assert.ok(lines.includes(line), line);
   assert.ok((fs.statSync(path.join(root, '.husky/commit-msg')).mode & 0o111) !== 0);
   assert.match(read('README.md'), /## Checks/);
 });

@@ -8,3 +8,5 @@ export function buildFacade(input: {
 export function createLoopbackTransport(host: {
   invoke: (plugin: string, qualified: string, args: unknown) => Promise<unknown>;
 }): { call: (plugin: string, qualified: string, args: unknown) => Promise<unknown> };
+
+export const METHODS: Record<string, string>;

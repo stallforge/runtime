@@ -25,6 +25,7 @@ export function buildRoutes(manifest, call, stages = routeStagesFor(manifest)) {
       path: `/plugins/${manifest.name}${route.path}`,
       stages,
       policy: { permission: route.policy },
+      bodyMode: 'json',
       handler: async (ctx) => {
         const request = {
           method: ctx.method,
