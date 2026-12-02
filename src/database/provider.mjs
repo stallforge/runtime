@@ -94,12 +94,16 @@ export async function createProviderStore({ call, connection, role = 'runtime', 
       return decode(mode, await send('query', { ...bound, role, sql, params: encodeParams(params), mode }));
     };
 
-  async function transaction(fn) {
+  async function transaction(fn, options = {}) {
     if (inside()) {
       throw new StoreError('store_misuse', 'nested transactions are not supported; pass the transaction handle down');
     }
     guard();
-    const begun = await send('begin', { ...bound, role });
+    const begun = await send('begin', {
+      ...bound,
+      role,
+      ...(options.scope !== undefined ? { scope: options.scope } : {}),
+    });
     const id = begun?.tx;
     if (typeof id !== 'string' || id === '') {
       throw new StoreError('store_failed', 'the database provider did not return a transaction id');

@@ -149,7 +149,7 @@ export async function openSystemStore({ dataDir, filePath, busyTimeoutMs = 5000,
       return lane(() => direct[name](...args));
     };
 
-  async function transaction(fn) {
+  async function transaction(fn, _options = {}) {
     if (insideTransaction()) {
       throw new StoreError('store_misuse', 'nested transactions are not supported; pass the transaction handle down');
     }
