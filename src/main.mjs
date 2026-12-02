@@ -20,7 +20,8 @@ export async function main({
   try {
     return await command({ argv: rest, env, stdout, stderr });
   } catch (error) {
-    stderr.write(`${error?.message ?? String(error)}\n`);
+    const err = /** @type {{ message?: string }} */ (error);
+    stderr.write(`${err?.message ?? String(error)}\n`);
     return bootExitCode(error);
   }
 }

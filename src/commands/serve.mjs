@@ -13,7 +13,8 @@ export async function serve({ env, stderr }) {
     assertNodeSupported();
     config = loadConfig(env);
   } catch (error) {
-    stderr.write(`${error.message}\n`);
+    const err = /** @type {{ message?: string }} */ (error);
+    stderr.write(`${err.message}\n`);
     return EXIT.config;
   }
   const logger = createLogger({ level: config.logLevel });

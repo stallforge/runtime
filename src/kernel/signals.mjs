@@ -28,8 +28,16 @@ export function installSignalHandlers({ shutdown, logger, proc = process, signal
     ['uncaughtException', fatal('uncaught_exception')],
     ['unhandledRejection', fatal('unhandled_rejection')],
   ];
-  for (const [event, handler] of handlers) proc.on(event, handler);
+  for (const row of handlers) {
+    const event = /** @type {any} */ (row[0]);
+    const handler = /** @type {any} */ (row[1]);
+    proc.on(event, handler);
+  }
   return () => {
-    for (const [event, handler] of handlers) proc.off(event, handler);
+    for (const row of handlers) {
+      const event = /** @type {any} */ (row[0]);
+      const handler = /** @type {any} */ (row[1]);
+      proc.off(event, handler);
+    }
   };
 }
