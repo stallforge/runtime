@@ -60,6 +60,7 @@ export class LoadRefusal extends Error {
 }
 
 /** A parked plugin is not an error: it waits (dormant, awaiting approval) or was switched off. */
+/** @param {string} plugin @param {string} state @param {string} reason @param {string} message @param {string | null} [code] */
 export const park = (plugin, state, reason, message, code = null) =>
   new LoadRefusal(plugin, code, reason, message, null, state);
 
