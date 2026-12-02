@@ -33,7 +33,7 @@ export function createOutbox({ clock = () => new Date() } = {}) {
       return { id };
     },
     /**
-     * @param {unknown} reader
+     * @param {{ all: (sql: string, params?: unknown[]) => Promise<any[]> }} reader
      * @param {{ limit?: number, kind?: string }} [options]
      */
     async listPending(reader, { limit = 50, kind } = {}) {
