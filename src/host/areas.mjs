@@ -2,6 +2,7 @@
 // only the host uses. A plugin can never read a secret setting; the host substitutes it into calls.
 import crypto from 'node:crypto';
 import { DataError } from '#contracts/src/data-api/reference-store.mjs';
+import { normalizeScope, PLATFORM_SCOPE } from '../tenancy/scope.mjs';
 import { bad, HostError } from './errors.mjs';
 import { checkShape } from './shape.mjs';
 
@@ -111,7 +112,8 @@ export function createCryptoArea({ secrets }) {
   };
 }
 
-export function createAuditArea({ audit }) {
+/** @param {{ audit: any, scope?: (plugin: string) => { tenant: string | null, store: string | null } }} options */
+export function createAuditArea({ audit, scope } = /** @type {{ audit: any, scope?: Function }} */ ({})) {
   return {
     async call(plugin, _method, args) {
       const [input] = args;
@@ -120,6 +122,14 @@ export function createAuditArea({ audit }) {
       if (input.target !== undefined && input.target !== null && typeof input.target !== 'string')
         throw bad('target must be a string or null', 'bad_target');
       checkShape(input);
+      let entryScope;
+      if (typeof scope === 'function') {
+        const current = normalizeScope(scope(plugin));
+        entryScope =
+          current.tenant === PLATFORM_SCOPE.tenant && current.store === PLATFORM_SCOPE.store
+            ? undefined
+            : { tenantId: current.tenant, storeId: current.store };
+      }
       // The plugin namespace is added here, so a plugin can never write an entry that looks like a core action.
       await audit.recordNow({
         actor: { type: 'plugin', id: plugin },
@@ -127,6 +137,7 @@ export function createAuditArea({ audit }) {
         target: input.target ?? null,
         outcome: 'success',
         details: { details: input.details ?? null },
+        ...(entryScope ? { scope: entryScope } : {}),
       });
       return { recorded: true };
     },
