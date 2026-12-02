@@ -81,7 +81,7 @@ test('the capability confirmation includes the network domains when the plugin d
   );
 });
 
-const cacheSource = fs.readFileSync(new URL('../fixtures/slots/cache/index.mjs', import.meta.resolve('#sdk')), 'utf8');
+const cacheSource = fs.readFileSync(new URL('../fixtures/slots/cache/index.mjs', import.meta.url), 'utf8');
 const brokenSource =
   'export const handlers = { get: async () => ({ nope: 1 }), set: async () => ({ nope: 1 }), delete: async () => ({ nope: 1 }), clear: async () => ({ nope: 1 }) };\nexport default { async activate() {}, async dispose() {} };\n';
 const cache = (name, source, extraManifest = {}, trust = 'reviewed') => ({
