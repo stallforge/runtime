@@ -14,11 +14,32 @@ export const PASSWORD_POLICY = Object.freeze({
 });
 const BOUNDS = { memoryKiB: 262144, passes: 10, parallelism: 8, logN: 20, r: 16, p: 4 };
 const DUMMY_SALT = Buffer.alloc(16, 1);
+/**
+ * @param {'argon2id' | 'scrypt'} algorithm
+ * @returns {Argon2Policy | ScryptPolicy}
+ */
 const policyOf = (algorithm) => (algorithm === 'argon2id' ? PASSWORD_POLICY.argon2 : PASSWORD_POLICY.scrypt);
 
 export const counters = { derivations: 0 };
-const argon2 = typeof crypto.argon2 === 'function' ? promisify(crypto.argon2) : null;
-const scrypt = promisify(crypto.scrypt);
+/**
+ * @typedef {{ memoryKiB: number, passes: number, parallelism: number, saltBytes: number, tagBytes: number }} Argon2Policy
+ * @typedef {{ logN: number, r: number, p: number, saltBytes: number, tagBytes: number }} ScryptPolicy
+ * @typedef {{ algorithm: 'argon2id', memoryKiB: number, passes: number, parallelism: number, salt: Buffer, tag: Buffer }} ParsedArgon2
+ * @typedef {{ algorithm: 'scrypt', logN: number, r: number, p: number, salt: Buffer, tag: Buffer }} ParsedScrypt
+ * @typedef {ParsedArgon2 | ParsedScrypt} ParsedHash
+ */
+/** @type {((algorithm: string, parameters: Record<string, unknown>) => Promise<Buffer>) | null} */
+const argon2 =
+  typeof crypto.argon2 === 'function'
+    ? /** @type {(algorithm: string, parameters: Record<string, unknown>) => Promise<Buffer>} */ (
+        /** @type {unknown} */ (promisify(crypto.argon2))
+      )
+    : null;
+/** @type {(password: import('node:crypto').BinaryLike, salt: import('node:crypto').BinaryLike, keylen: number, options: import('node:crypto').ScryptOptions) => Promise<Buffer>} */
+const scrypt =
+  /** @type {(password: import('node:crypto').BinaryLike, salt: import('node:crypto').BinaryLike, keylen: number, options: import('node:crypto').ScryptOptions) => Promise<Buffer>} */ (
+    /** @type {unknown} */ (promisify(crypto.scrypt))
+  );
 const limit = createLimiter(PASSWORD_POLICY.maxParallel);
 export const argon2Available = () => argon2 !== null;
 
@@ -30,7 +51,11 @@ export class PasswordPolicyError extends Error {
   }
 }
 
-// Length is counted in code points after NFKC.
+/**
+ * Length is counted in code points after NFKC.
+ * @param {unknown} password
+ * @param {{ min?: number, max?: number }} [limits]
+ */
 export function normalizePassword(password, { min = PASSWORD_POLICY.minLength, max = PASSWORD_POLICY.maxLength } = {}) {
   if (typeof password !== 'string') throw new PasswordPolicyError('the password must be text');
   const text = password.normalize('NFKC');
@@ -42,6 +67,18 @@ export function normalizePassword(password, { min = PASSWORD_POLICY.minLength, m
 const b64 = (buffer) => Buffer.from(buffer).toString('base64').replace(/=+$/, '');
 const unb64 = (text) => Buffer.from(text, 'base64');
 
+/**
+ * @param {{
+ *   message: Buffer,
+ *   nonce: Buffer,
+ *   memoryKiB: number,
+ *   passes: number,
+ *   parallelism: number,
+ *   tagBytes: number,
+ *   secret?: Buffer,
+ *   associatedData?: Buffer,
+ * }} input
+ */
 export async function deriveArgon2id({
   message,
   nonce,
@@ -60,38 +97,70 @@ export async function deriveArgon2id({
   return Buffer.from(await argon2('argon2id', parameters));
 }
 
+/**
+ * @param {{ message: Buffer, salt: Buffer, logN: number, r: number, p: number, tagBytes: number }} input
+ */
 export async function deriveScrypt({ message, salt, logN, r, p, tagBytes }) {
   counters.derivations += 1;
   return Buffer.from(await scrypt(message, salt, tagBytes, { N: 2 ** logN, r, p, maxmem: 256 * 1024 * 1024 }));
 }
 
-// params carry the fields of PASSWORD_POLICY[algorithm] or of a parsed hash, plus tagBytes.
-const derive = (algorithm, params, message, nonce) =>
-  algorithm === 'argon2id'
-    ? deriveArgon2id({
-        message,
-        nonce,
-        memoryKiB: params.memoryKiB,
-        passes: params.passes,
-        parallelism: params.parallelism,
-        tagBytes: params.tagBytes,
-      })
-    : deriveScrypt({ message, salt: nonce, logN: params.logN, r: params.r, p: params.p, tagBytes: params.tagBytes });
+/**
+ * @param {'argon2id' | 'scrypt'} algorithm
+ * @param {Argon2Policy | ScryptPolicy | (ParsedHash & { tagBytes?: number })} params
+ * @param {Buffer} message
+ * @param {Buffer} nonce
+ */
+const derive = (algorithm, params, message, nonce) => {
+  if (algorithm === 'argon2id') {
+    const argonParams =
+      /** @type {Argon2Policy & { tagBytes?: number, memoryKiB: number, passes: number, parallelism: number }} */ (
+        params
+      );
+    return deriveArgon2id({
+      message,
+      nonce,
+      memoryKiB: argonParams.memoryKiB,
+      passes: argonParams.passes,
+      parallelism: argonParams.parallelism,
+      tagBytes: argonParams.tagBytes ?? PASSWORD_POLICY.argon2.tagBytes,
+    });
+  }
+  const scryptParams = /** @type {ScryptPolicy & { tagBytes?: number }} */ (params);
+  return deriveScrypt({
+    message,
+    salt: nonce,
+    logN: scryptParams.logN,
+    r: scryptParams.r,
+    p: scryptParams.p,
+    tagBytes: scryptParams.tagBytes ?? PASSWORD_POLICY.scrypt.tagBytes,
+  });
+};
 
+/**
+ * @param {string} password
+ * @param {{ algorithm?: 'argon2id' | 'scrypt', salt?: Buffer }} [options]
+ */
 export async function hashPassword(password, { algorithm = argon2 ? 'argon2id' : 'scrypt', salt } = {}) {
   if (algorithm !== 'argon2id' && algorithm !== 'scrypt')
     throw new RangeError(`unknown password algorithm "${algorithm}"`);
   const message = Buffer.from(normalizePassword(password), 'utf8');
-  const policy = policyOf(algorithm);
-  const nonce = salt ?? crypto.randomBytes(policy.saltBytes);
-  const tag = await limit(() => derive(algorithm, policy, message, nonce));
+  const nonce = salt ?? crypto.randomBytes(policyOf(algorithm).saltBytes);
+  const tag = await limit(() => derive(algorithm, policyOf(algorithm), message, nonce));
   const tail = `${b64(nonce)}$${b64(tag)}`;
-  return algorithm === 'argon2id'
-    ? `$argon2id$v=19$m=${policy.memoryKiB},t=${policy.passes},p=${policy.parallelism}$${tail}`
-    : `$scrypt$ln=${policy.logN},r=${policy.r},p=${policy.p}$${tail}`;
+  if (algorithm === 'argon2id') {
+    const policy = PASSWORD_POLICY.argon2;
+    return `$argon2id$v=19$m=${policy.memoryKiB},t=${policy.passes},p=${policy.parallelism}$${tail}`;
+  }
+  const policy = PASSWORD_POLICY.scrypt;
+  return `$scrypt$ln=${policy.logN},r=${policy.r},p=${policy.p}$${tail}`;
 }
 
-// Returns the parsed hash, or null when the text is not a hash this module accepts (including out-of-bounds parameters).
+/**
+ * Returns the parsed hash, or null when the text is not a hash this module accepts (including out-of-bounds parameters).
+ * @param {unknown} stored
+ * @returns {ParsedHash | null}
+ */
 export function parseHash(stored) {
   if (typeof stored !== 'string' || stored.length > 512) return null;
   const argon = /^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/.exec(stored);
@@ -132,17 +201,26 @@ export function parseHash(stored) {
 }
 
 // True when a successful sign-in should store a fresh hash.
+/** @param {unknown} stored */
 export function needsRehash(stored) {
   const parsed = parseHash(stored);
   if (parsed === null) return false;
-  if (parsed.algorithm === 'scrypt') return argon2 !== null || parsed.logN < PASSWORD_POLICY.scrypt.logN;
+  if (parsed.algorithm === 'scrypt') {
+    return argon2 !== null || parsed.logN < PASSWORD_POLICY.scrypt.logN;
+  }
   const want = PASSWORD_POLICY.argon2;
   return parsed.memoryKiB < want.memoryKiB || parsed.passes < want.passes || parsed.tag.length < want.tagBytes;
 }
 
 // Returns { ok, needsRehash }. A missing or unreadable hash and an over-long password still cost one derivation, so
 // response time does not reveal whether an identity exists.
+/**
+ * @param {unknown} password
+ * @param {unknown} stored
+ * @returns {Promise<{ ok: boolean, needsRehash: boolean }>}
+ */
 export async function verifyPassword(password, stored) {
+  /** @type {string | null} */
   let text = null;
   try {
     text = normalizePassword(password, { min: 1, max: PASSWORD_POLICY.verifyMaxLength });
@@ -150,15 +228,16 @@ export async function verifyPassword(password, stored) {
     text = null;
   }
   const parsed = text === null ? null : parseHash(stored);
-  if (parsed === null) {
+  if (parsed === null || text === null) {
     const algorithm = argon2 !== null ? 'argon2id' : 'scrypt';
     await limit(() =>
       derive(algorithm, policyOf(algorithm), Buffer.from('dummy password for equal cost', 'utf8'), DUMMY_SALT),
     );
     return { ok: false, needsRehash: false };
   }
+  const message = Buffer.from(text, 'utf8');
   const derived = await limit(() =>
-    derive(parsed.algorithm, { ...parsed, tagBytes: parsed.tag.length }, Buffer.from(text, 'utf8'), parsed.salt),
+    derive(parsed.algorithm, { ...parsed, tagBytes: parsed.tag.length }, message, parsed.salt),
   );
   const ok = derived.length === parsed.tag.length && crypto.timingSafeEqual(derived, parsed.tag);
   return { ok, needsRehash: ok && needsRehash(stored) };

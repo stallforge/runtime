@@ -12,7 +12,10 @@ export class SigningError extends Error {
 
 const MAX_TTL_SECONDS = 30 * 86400;
 
-// forbidEqualTo is a list of Buffers (the master keys) the signing key must differ from.
+/**
+ * forbidEqualTo is a list of Buffers (the master keys) the signing key must differ from.
+ * @param {{ keyText?: string, forbidEqualTo?: Buffer[] }} [options]
+ */
 export function createSigner({ keyText, forbidEqualTo = [] } = {}) {
   if (typeof keyText !== 'string' || keyText === '') {
     throw new SigningError(
