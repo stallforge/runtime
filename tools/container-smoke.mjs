@@ -17,7 +17,13 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok || detail === '' ? '' : `: ${detail}`}`);
   return ok;
 };
-const freePort = () => new Promise((resolve) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
+const freePort = () =>
+  new Promise((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const address = /** @type {net.AddressInfo} */ (s.address());
+      s.close(() => resolve(address.port));
+    });
+  });
 
 if (docker(['compose', 'version']).status !== 0) {
   console.log('NOT RUN: docker with compose is not available on this machine');
@@ -59,7 +65,8 @@ try {
   check('restart: no second token line, setup answers 404', logLines().filter((item) => item.msg === 'setup_required').length === 1 && (await fetch(`${base}/setup`)).status === 404);
   check('restart: the administrator survived in the volume', (await post('/api/auth/sign-in', { email: 'owner@example.test', password, mode: 'bearer' })).status === 200);
 } catch (error) {
-  check('the run completed', false, error.message);
+  const err = /** @type {{ message?: string }} */ (error);
+  check('the run completed', false, err.message ?? String(error));
 } finally {
   compose(['down', '-v']);
 }
