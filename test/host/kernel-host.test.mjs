@@ -67,12 +67,13 @@ test('tracer: a plugin handler inserts, reads, lists and batches rows in its own
   assert.ok(stored.every((r) => r.scope_key === 'platform' && r.tenant_id === null && r.store_id === null));
 });
 
-test('every one of the 19 SDK methods is denied and audited for a plugin that declares nothing', async (t) => {
+test('every SDK method is denied and audited for a plugin that declares nothing', async (t) => {
   const names = Object.keys(METHODS).map((q) => q.split('.'));
+  const expected = names.length;
   const source = `export const handlers = { probeAll: async (input, ctx) => { const out = {}; for (const [area, method] of ${JSON.stringify(names)}) { try { await ctx.sdk[area][method]({}); out[area + '.' + method] = 'allowed'; } catch (error) { out[area + '.' + method] = error.code; } } return out; } };\nexport default { async activate() {}, async dispose() {} };\n`;
   const h = await bootWorld(t, [{ name: 'bare', manifest: { type: 'example', capabilities: [] }, source }]);
   const result = await callOf(h, 'bare')('probeAll', null);
-  assert.equal(Object.keys(result).length, 19);
+  assert.equal(Object.keys(result).length, expected);
   assert.ok(
     Object.values(result).every((c) => c === 'capability_denied'),
     JSON.stringify(result),
@@ -82,7 +83,7 @@ test('every one of the 19 SDK methods is denied and audited for a plugin that de
     (e) => e.code === 'capability_denied',
   );
   const denied = (await entries(h.kernel.audit, 'capability.denied')).filter((e) => e.actor.id === 'bare');
-  assert.ok(denied.length >= 19);
+  assert.ok(denied.length >= expected);
   assert.ok(denied.every((e) => e.outcome === 'denied' && e.actor.type === 'plugin'));
 });
 
