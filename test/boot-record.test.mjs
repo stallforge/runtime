@@ -136,7 +136,7 @@ test('the generation only grows over 50 flips', async () => {
     const record = await store.transaction((tx) => flipBootRecord(tx, { expectedGeneration: seen.at(-1), state }));
     seen.push(record.generation);
   }
-  seen.slice(1).forEach((value, index) => assert.equal(value, seen[index] + 1));
+  for (let index = 1; index < seen.length; index += 1) assert.equal(seen[index], seen[index - 1] + 1);
   await store.close();
 });
 
