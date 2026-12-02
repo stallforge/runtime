@@ -202,7 +202,6 @@ test('the loader factory gets the kernel context, starts before the server liste
     return {
       async start({ stage }) {
         calls.push(`start:${stage}`);
-        context.registerRoutes([probe]);
         return { states: [] };
       },
       async stop() {
@@ -210,6 +209,8 @@ test('the loader factory gets the kernel context, starts before the server liste
       },
       states: () => [{ name: 'probe', state: 'active' }],
       restartRecommended: () => true,
+      // Hot activation rebuilds the layer from appRoutes after start; staged registerRoutes is a no-op.
+      appRoutes: () => [probe],
     };
   };
   const h = await boot(t, { createLoader, dormancy: 'on' });

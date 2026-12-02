@@ -9,13 +9,17 @@ import { createRateLimiter } from '../auth/rate-limit.mjs';
 import { createAuthService } from '../auth/service.mjs';
 import { derivePaths, loadConfig } from '../config/index.mjs';
 import { createActiveStore } from '../database/active.mjs';
+import { createWriteGate } from '../gate/gate.mjs';
 import { routes as coreRoutes } from '../http/core.routes.mjs';
 import { createRouteLayer } from '../http/layer.mjs';
 import { createLifecycle } from '../http/lifecycle.mjs';
 import { startServer } from '../http/server.mjs';
+import { createAppSwap } from '../http/swap.mjs';
 import { createLogger } from '../log/index.mjs';
 import { createMetrics } from '../obs/metrics.mjs';
 import { createReadiness } from '../obs/readiness.mjs';
+import { createActivation } from '../plugin-admin/activation.mjs';
+import { createActivationRoutes } from '../plugin-admin/activation.routes.mjs';
 import { createRbac } from '../rbac/index.mjs';
 import { isFirstInstall, resolveKeyring } from '../secrets/keyring.mjs';
 import { createVault } from '../secrets/vault.mjs';
@@ -54,6 +58,7 @@ export async function createKernel(options = {}) {
   }
   const logger = options.logger ?? createLogger({ level: config.logLevel, write });
   const lifecycle = createLifecycle({ logger, drainMs: config.drainMs });
+  const gate = createWriteGate({ logger, drainMs: config.gateDrainMs });
   try {
     // The key comes first: opening the store creates the database file, and "first install" means the folder was empty before that.
     await fs.mkdir(config.paths.dataDir, { recursive: true, mode: 0o700 });
@@ -145,18 +150,35 @@ export async function createKernel(options = {}) {
       });
     };
 
-    const layer = createRouteLayer({
-      getStage: stage.current,
-      authorize: rbac.authorize,
-      authenticate: rbac.withPermissions(chainAuthenticators(auth.authenticate, rbac.authenticateApiKey)),
+    /** @type {ReturnType<typeof assertLoader> | null} */
+    let loader = null;
+    /** @type {ReturnType<typeof createActivation> | null} */
+    let activation = null;
+    const activationRoutes = createActivationRoutes(() => ({ activation }));
+
+    async function buildApp(state = {}) {
+      const layer = createRouteLayer({
+        getStage: stage.current,
+        authorize: rbac.authorize,
+        authenticate: rbac.withPermissions(chainAuthenticators(auth.authenticate, rbac.authenticateApiKey)),
+        logger,
+        metrics,
+        lifecycle,
+        onDenied,
+        gate,
+        services: { auth, setup, readiness, metricsToken: tokenMatcher(config.metricsToken) },
+      });
+      registerRoutes(layer, [...coreRoutes, ...authRoutes, ...setupRoutes, ...activationRoutes]);
+      registerRoutes(layer, loader?.appRoutes?.(state) ?? []);
+      return { layer, routeCount: layer.routes().length };
+    }
+
+    const swap = createAppSwap({
+      buildApp,
+      gate,
       logger,
-      metrics,
-      lifecycle,
-      onDenied,
-      services: { auth, setup, readiness, metricsToken: tokenMatcher(config.metricsToken) },
+      drainMs: config.gateDrainMs,
     });
-    const register = (routes) => registerRoutes(layer, routes);
-    register([...coreRoutes, ...authRoutes, ...setupRoutes]);
 
     const pinsFile = options.imagePinsFile ?? defaultImagePinsFile();
     const pinsRead = options.imagePins !== undefined ? null : readImagePins(pinsFile);
@@ -168,7 +190,7 @@ export async function createKernel(options = {}) {
           : pinsRead.problems.length > 0
             ? (logger.warn('image_pins_invalid', { problems: pinsRead.problems }), pinsRead.pins)
             : pinsRead.pins;
-    const loader = assertLoader(
+    loader = assertLoader(
       createLoader({
         config,
         logger,
@@ -177,8 +199,7 @@ export async function createKernel(options = {}) {
         rbac,
         vault,
         keyring,
-        layer,
-        registerRoutes: register,
+        registerRoutes: () => undefined,
         readiness,
         dormancy,
         clock,
@@ -192,6 +213,14 @@ export async function createKernel(options = {}) {
       ok: true,
       detail: { plugins: loader.states(), restart_recommended: loader.restartRecommended() },
     }));
+
+    activation = createActivation({
+      loader,
+      swap,
+      stage,
+      mode: config.activation,
+    });
+    await swap.install();
 
     // Expired sessions and old audit rows are removed on a timer that never keeps the process alive.
     const maintenance = setInterval(() => {
@@ -219,9 +248,10 @@ export async function createKernel(options = {}) {
         await setup.applyHeadless({ email: config.adminEmail, password: config.adminPassword });
         const pending = await setup.prepare();
         await loader.start({ stage: stage.current() });
+        await swap.install();
         if (listen) {
           const bound = await startServer({
-            layer,
+            layer: swap,
             host: host ?? config.host,
             port: port ?? config.port,
             lifecycle,
@@ -251,7 +281,12 @@ export async function createKernel(options = {}) {
       keyring,
       stage,
       setup,
-      layer,
+      gate,
+      swap,
+      activation,
+      get layer() {
+        return swap.current().layer;
+      },
       lifecycle,
       loader,
       bootRecord,

@@ -105,7 +105,23 @@ export function createKernelLoader(context, options = {}) {
       if (result.state === 'active') host.attach(name);
       return result;
     },
+    async activate(name, opts) {
+      ext.beforeReactivate?.(name);
+      const result = await core.activate(name, opts);
+      if (result.state === 'active') host.attach(name);
+      return result;
+    },
     deactivate: (name, opts) => core.deactivate(name, opts),
+    appRoutes({ exclude = [] } = {}) {
+      const blocked = new Set(exclude.map((name) => `/plugins/${name}/`));
+      const all = [
+        ...core.routes(),
+        ...createWebhookRoutes(() => host),
+        ...(ext.routes?.({ loader: api, host }) ?? []),
+      ];
+      if (blocked.size === 0) return all;
+      return all.filter((route) => ![...blocked].some((prefix) => route.path.startsWith(prefix)));
+    },
     core,
     host,
     backend,

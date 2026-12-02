@@ -85,6 +85,48 @@ export function createLifecycle(core, { audit, log = silentLogger }) {
     });
   }
 
+  function activate(name, { actor = { type: 'system' } } = {}) {
+    return serial(async () => {
+      const found = listOf().entries.find((item) => item.name === name);
+      if (found === undefined) throw new LoaderError('not_found', `plugin ${name} is not in the plugin list`);
+      const known = core.known.get(name);
+      if (known?.state === 'active') throw new LoaderError('conflict', `plugin ${name} is already active`);
+      if (found.enabled === false) updatePluginList(core.paths.pluginList, name, { enabled: true });
+      const record = await core.reactivateOne(name);
+      await audit.recordNow({
+        actor,
+        action: 'plugin.activate',
+        target: `plugin:${name}`,
+        outcome: record.state === 'active' ? 'success' : 'failure',
+        details: { name, state: record.state },
+      });
+      notice();
+      return core.view(record);
+    });
+  }
+
+  async function checkDisable(name, { replacement = null } = {}) {
+    const record = core.known.get(name);
+    if (record === undefined) throw new LoaderError('not_found', `plugin ${name} is not known`);
+    const dependents = core.dependentsOf(name);
+    if (dependents.length > 0) {
+      throw new LoaderError(
+        'precondition_failed',
+        `plugin ${name} cannot be disabled while ${dependents.join(', ')} depend on it`,
+        { dependents },
+      );
+    }
+    const required = record.manifest?.required === true || (await core.registry.get(name))?.required === 1;
+    if (required && replacement === null) {
+      throw new LoaderError(
+        'precondition_failed',
+        `plugin ${name} is a required core plugin and cannot be disabled; it can only be replaced through an exclusive slot`,
+      );
+    }
+    if (replacement !== null) await checkReplacement(record, replacement);
+    return record;
+  }
+
   async function checkReplacement(record, replacementName) {
     const other = core.known.get(replacementName);
     if (other === undefined || other.manifest === null)
@@ -111,24 +153,8 @@ export function createLifecycle(core, { audit, log = silentLogger }) {
 
   function requestDisable(name, { actor = { type: 'system' }, remove = false, replacement = null } = {}) {
     return serial(async () => {
-      const record = core.known.get(name);
-      if (record === undefined) throw new LoaderError('not_found', `plugin ${name} is not known`);
       const verb = remove ? 'removed' : 'disabled';
-      const dependents = core.dependentsOf(name);
-      if (dependents.length > 0)
-        throw new LoaderError(
-          'precondition_failed',
-          `plugin ${name} cannot be ${verb} while ${dependents.join(', ')} depend on it`,
-          { dependents },
-        );
-      const required = record.manifest?.required === true || (await core.registry.get(name))?.required === 1;
-      if (required && replacement === null) {
-        throw new LoaderError(
-          'precondition_failed',
-          `plugin ${name} is a required core plugin and cannot be ${verb}; it can only be replaced through an exclusive slot`,
-        );
-      }
-      if (replacement !== null) await checkReplacement(record, replacement);
+      await checkDisable(name, { replacement });
       await deactivate(name, {
         reason: replacement === null ? 'operator' : 'replaced',
         actor,
@@ -159,5 +185,5 @@ export function createLifecycle(core, { audit, log = silentLogger }) {
     await core.instances.settled();
   }
 
-  return { deactivate, reactivate, requestEnable, requestDisable, status, close };
+  return { deactivate, reactivate, activate, checkDisable, requestEnable, requestDisable, status, close };
 }

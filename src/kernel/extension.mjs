@@ -30,6 +30,8 @@ export function createKernelExtension({ limits, audit, log, getLoader, store, st
     }
   }
   const guard = createKernelGuard({ limits, timers: /** @type {any} */ (timers), log, onOpen: onBreaker });
+  /** @type {{ admin: ReturnType<typeof createPluginAdmin>, features: ReturnType<typeof createFeatureRegistry> } | null} */
+  let services = null;
 
   return {
     guard,
@@ -45,7 +47,7 @@ export function createKernelExtension({ limits, audit, log, getLoader, store, st
     breakers: () => guard.states(),
     beforeReactivate: (name) => guard.reset(name),
     routes: ({ loader }) => {
-      const services = {
+      services ??= {
         admin: createPluginAdmin({ loader, guard, store, audit, stage }),
         features: createFeatureRegistry({ loader }),
       };
