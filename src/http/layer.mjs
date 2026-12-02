@@ -353,7 +353,7 @@ export function createRouteLayer(options = {}) {
     const requestId = pickRequestId(request.headers.get('x-request-id'));
     const state = freshState();
     const startedAt = performance.now();
-    const done = lifecycle === null ? () => {} : lifecycle.track();
+    const done = typeof lifecycle?.track === 'function' ? lifecycle.track() : () => {};
     hooks?.started();
     try {
       const result = await withSpan(
