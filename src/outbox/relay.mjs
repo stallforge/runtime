@@ -13,6 +13,7 @@ export function createRelay({
   scopes = () => listScopes(store),
   batch,
 }) {
+  /** @type {ReturnType<typeof setInterval> | null} */
   let timer = null;
   let busy = false;
 
@@ -39,7 +40,7 @@ export function createRelay({
         }
       });
     } catch (error) {
-      if (error?.code !== 'store_unique') throw error;
+      if (/** @type {{ code?: string }} */ (error)?.code !== 'store_unique') throw error;
     }
   }
 
@@ -71,7 +72,10 @@ export function createRelay({
           totals[await deliverOne(scope, row)] += 1;
         } catch (error) {
           totals.errors += 1;
-          log.warn('outbox_relay_failed', { event: row.name, code: error?.code ?? 'relay_error' });
+          log.warn('outbox_relay_failed', {
+            event: row.name,
+            code: /** @type {{ code?: string }} */ (error)?.code ?? 'relay_error',
+          });
           await outbox.fail(scope, row, 'relay_error').catch(() => undefined);
         }
       }
@@ -87,12 +91,14 @@ export function createRelay({
       try {
         await tick();
       } catch (error) {
-        log.warn('outbox_tick_failed', { code: error?.code ?? 'tick_error' });
+        log.warn('outbox_tick_failed', {
+          code: /** @type {{ code?: string }} */ (error)?.code ?? 'tick_error',
+        });
       } finally {
         busy = false;
       }
     }, intervalMs);
-    timer.unref();
+    timer.unref?.();
   }
 
   async function stop() {

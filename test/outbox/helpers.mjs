@@ -71,7 +71,7 @@ export async function openStores(t) {
   };
 }
 
-export function makeOutbox(store, clock) {
+export function makeOutbox(store, clock = () => new Date()) {
   return createOutbox({ store, clock });
 }
 

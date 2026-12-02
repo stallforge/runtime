@@ -13,6 +13,20 @@ const HANDLER_RE = /^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/;
 export const MAX_DEPTH = 4;
 const depth = new AsyncLocalStorage();
 
+/**
+ * @param {{
+ *   call: Function,
+ *   manifestOf: Function,
+ *   isActive: Function,
+ *   claimants: Function,
+ *   log: any,
+ *   clock?: () => Date,
+ *   catalog?: any,
+ *   keep?: number,
+ *   outbox?: null | { append: Function },
+ *   scope?: (plugin?: string) => { tenant: string | null, store: string | null },
+ * }} options
+ */
 export function createEvents({
   call,
   manifestOf,
@@ -23,7 +37,7 @@ export function createEvents({
   catalog = eventCatalog,
   keep = 500,
   outbox = null,
-  scope = () => ({ tenant: null, store: null }),
+  scope = (_plugin) => ({ tenant: null, store: null }),
 }) {
   const ajv = new Ajv2020({ strict: true, allErrors: false });
   const schemas = new Map(catalog.events.map((event) => [event.name, ajv.compile(event.payload_schema)]));
