@@ -11,6 +11,19 @@ const defaultSchedule = (fn, ms) => {
   return handle;
 };
 
+/**
+ * @param {{
+ *   call: Function,
+ *   manifestOf: Function,
+ *   isActive: Function,
+ *   log: any,
+ *   clock?: () => Date,
+ *   schedule?: Function,
+ *   cancelTimer?: Function,
+ *   allowRun?: () => boolean,
+ *   tickLock?: null | ((input: { job: string, schedule: object, dueAt: number | null }) => Promise<boolean>),
+ * }} options
+ */
 export function createJobs({
   call,
   manifestOf,
@@ -20,6 +33,7 @@ export function createJobs({
   schedule = defaultSchedule,
   cancelTimer = clearNative,
   allowRun = () => true,
+  tickLock = null,
 }) {
   const jobs = new Map();
   const attached = new Set();
@@ -71,7 +85,34 @@ export function createJobs({
       () => {
         job.timer = null;
         if (clock().getTime() < job.dueAt - 50) return wait(job);
-        const work = execute(job)
+        const work = (async () => {
+          if (allowRun() !== true) {
+            job.last = { at: clock().toISOString(), ok: false, code: 'gate_held' };
+            return undefined;
+          }
+          if (tickLock) {
+            let won = false;
+            try {
+              won = await tickLock({
+                job: keyOf(job.plugin, job.id),
+                schedule: job.schedule,
+                dueAt: job.dueAt,
+              });
+            } catch (error) {
+              log.warn('job_tick_failed', {
+                plugin: job.plugin,
+                job: job.id,
+                code: /** @type {{ code?: string }} */ (error)?.code ?? 'failed',
+              });
+              won = false;
+            }
+            if (!won) {
+              job.last = { at: clock().toISOString(), ok: false, code: 'tick_taken' };
+              return undefined;
+            }
+          }
+          return execute(job);
+        })()
           .catch((error) =>
             log.warn('job_not_run', {
               plugin: job.plugin,

@@ -46,6 +46,9 @@ export function createHostAreas({
   network = {},
   scope = platform,
   allowRun = () => true,
+  outbox = null,
+  tickLock = null,
+  areas = {},
 }) {
   const manifestOf = (name) => loader.manifestOf(name);
   let currentScope = scope;
@@ -58,12 +61,22 @@ export function createHostAreas({
     claimants: loader.claimants,
     log,
     clock,
+    outbox,
+    scope: (plugin) => currentScope(plugin),
   });
-  const jobs = createJobs({ call: loader.call, manifestOf, isActive: loader.isActive, log, clock, allowRun });
+  const jobs = createJobs({
+    call: loader.call,
+    manifestOf,
+    isActive: loader.isActive,
+    log,
+    clock,
+    allowRun,
+    tickLock,
+  });
   const webhooks = createWebhooks({ call: loader.call, manifestOf, isActive: loader.isActive });
   const settingsArea = createSettingsArea({ settings, store, manifestOf });
   const cryptoArea = createCryptoArea({ secrets });
-  const auditArea = createAuditArea({ audit });
+  const auditArea = createAuditArea({ audit, scope: (plugin) => currentScope(plugin) });
   const networkArea = createNetworkArea({ manifestOf, secrets, ...network });
   const i18n = createI18nArea();
   const sinks = new Map();
@@ -89,6 +102,12 @@ export function createHostAreas({
     }
     const [area, method] = qualified.split('.');
     try {
+      if (Object.hasOwn(areas, area)) {
+        const handler = areas[area];
+        if (handler === undefined || typeof handler.call !== 'function')
+          throw new HostError('unavailable', `area ${area} is not available`);
+        return await handler.call(plugin, method, args);
+      }
       switch (area) {
         case 'data':
           return await data.call(plugin, method, args);
@@ -109,8 +128,10 @@ export function createHostAreas({
           return await cryptoArea.call(plugin, method, args);
         case 'audit':
           return await auditArea.call(plugin, method, args);
-        default:
+        case 'i18n':
           return i18n.call(plugin, method, args);
+        default:
+          throw new HostError('unavailable', `area ${area} is not available`);
       }
     } catch (error) {
       const mapped = toHostError(error);
