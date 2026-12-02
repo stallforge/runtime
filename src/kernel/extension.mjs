@@ -1,10 +1,13 @@
 // What the loader adapter needs for containment: the guard, timer leak detection, the wiring from an opened breaker to
 // deactivation (awaited dispose, registry state, audit) and breaker states for readiness. The plugin management routes are
 // added to this extension by edit E6 (after the drafted code).
+import { createFeatureRegistry } from '../features/index.mjs';
 import { createKernelGuard } from '../guard/index.mjs';
 import { createTimerWatch } from '../guard/timer-watch.mjs';
+import { createPluginAdmin } from '../plugin-admin/admin.mjs';
+import { createPluginRoutes } from '../plugin-admin/plugins.routes.mjs';
 
-export function createKernelExtension({ limits, audit, log, getLoader }) {
+export function createKernelExtension({ limits, audit, log, getLoader, store, stage }) {
   const timers = createTimerWatch();
   const pending = new Set();
 
@@ -41,5 +44,12 @@ export function createKernelExtension({ limits, audit, log, getLoader }) {
     },
     breakers: () => guard.states(),
     beforeReactivate: (name) => guard.reset(name),
+    routes: ({ loader }) => {
+      const services = {
+        admin: createPluginAdmin({ loader, guard, store, audit, stage }),
+        features: createFeatureRegistry({ loader }),
+      };
+      return createPluginRoutes(() => services);
+    },
   };
 }

@@ -18,7 +18,11 @@ const real = (target) => {
   }
 };
 
-/** A missing file is an empty list. An entry with a problem is reported and left out of `entries`. */
+/**
+ * A missing file is an empty list. An entry with a problem is reported and left out of `entries`.
+ * @param {string} file
+ * @param {{ pluginsDir: string, imageDir?: string | null }} options
+ */
 export function readPluginList(file, { pluginsDir, imageDir = null }) {
   const problems = [];
   let data;
