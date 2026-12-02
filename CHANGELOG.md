@@ -4,6 +4,7 @@
 
 ### Added
 
+- Host areas and SQLite data backend: nineteen SDK methods enforced on the host, scoped plugin tables, secrets write-only for plugins, outbound http with declared domains, events, jobs, inbound webhooks, and the kernel loader adapter.
 - Setup mode: one-time setup token, atomic first administrator (HTTP or headless environment), stage-gated routes, and permanent 404 on setup endpoints after completion.
 - Kernel assembly: wires store, keyring, vault, audit, RBAC, identity, setup, route layer, health, readiness, metrics, structured logs and ordered shutdown behind a loader factory; process entry `node src/main.mjs serve` (`npm start`) with signal handling.
 - Plugin loader: configured list at boot, bundle hash and scan, dependency order, dormancy, approval, exclusive slots, settings, derived tables, policies, routes, live instances and lifecycle.
