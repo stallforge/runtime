@@ -148,6 +148,14 @@ export function createPluginBoot(options) {
         'trust unreviewed is not supported in this build; only official and reviewed plugins load',
       );
     const { manifest, manifestBytes } = readManifest(entry);
+    if (manifest.type === 'database' && entry.trust !== 'official') {
+      throw new LoadRefusal(
+        entry.name,
+        'precondition_failed',
+        'trust_unsupported',
+        'a database plugin must have trust official; the database provider is always official and in-process',
+      );
+    }
     checkSdkRange(entry, manifest, sdkVersion);
     const { reg, source, file, sha256 } = readBundle(entry, manifest, manifestBytes);
     const scanned = scanBundle(entry, manifest, source);

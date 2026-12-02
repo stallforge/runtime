@@ -240,7 +240,7 @@ describe('boot pipeline', () => {
     await parts.close();
     await open({ dormancy: 'on', stage: 'system' });
     await parts.install('exam');
-    await parts.install('dbp', { manifest: { type: 'database' } });
+    await parts.install('dbp', { manifest: { type: 'database' }, entryOver: { trust: 'official' } });
     await parts.install('pay', { manifest: { type: 'payment' } });
     await parts.install('pay-addon', { manifest: { dependencies: [{ plugin: 'pay', range: '^1.0.0' }] } });
     const first = await boot();
