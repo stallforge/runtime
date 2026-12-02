@@ -24,7 +24,8 @@
     "check:routes": "node tools/check-routes.mjs",
     "check:sqlite-api": "node tools/check-sqlite-api.mjs",
     "prepare": "husky",
-    "check:boundaries": "node tools/check-boundaries.mjs"
+    "check:boundaries": "node tools/check-boundaries.mjs",
+    "start": "node src/main.mjs serve"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
