@@ -21,6 +21,13 @@ export function createLoader(options) {
     },
     summary: core.summary,
     declaredCapabilities: (name) => [...(core.known.get(name)?.manifest?.capabilities ?? [])],
+    manifestOf: (name) => core.known.get(name)?.manifest ?? null,
+    bundleOf: (name) => {
+      const record = core.known.get(name);
+      return record === undefined || record.bundle == null
+        ? null
+        : { dir: record.entry.dir, file: record.bundle.file, sha256: record.bundle.sha256 };
+    },
     settled: core.instances.settled,
     registry: core.registry,
     guard: core.guard,

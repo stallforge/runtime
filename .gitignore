@@ -7,7 +7,7 @@ dist/
 coverage/
 tools/ts6/node_modules/
 
-data/
+/data/
 *.db
 *.db-wal
 *.db-shm
