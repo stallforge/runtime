@@ -10,3 +10,5 @@ export function resolveLimits(partial?: {
   disposeMs: number;
 };
 export function normalizeRouteAnswer(answer: unknown): unknown;
+
+export function createGuard(options: any): any;

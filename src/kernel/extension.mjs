@@ -1,0 +1,45 @@
+// What the loader adapter needs for containment: the guard, timer leak detection, the wiring from an opened breaker to
+// deactivation (awaited dispose, registry state, audit) and breaker states for readiness. The plugin management routes are
+// added to this extension by edit E6 (after the drafted code).
+import { createKernelGuard } from '../guard/index.mjs';
+import { createTimerWatch } from '../guard/timer-watch.mjs';
+
+export function createKernelExtension({ limits, audit, log, getLoader }) {
+  const timers = createTimerWatch();
+  const pending = new Set();
+
+  async function onBreaker(plugin, reason) {
+    if (pending.has(plugin)) return;
+    pending.add(plugin);
+    try {
+      await getLoader().deactivate(plugin, { reason: 'breaker', message: `circuit breaker opened: ${reason}` });
+      await audit.recordNow({
+        actor: { type: 'system' },
+        action: 'plugin.breaker_open',
+        target: `plugin:${plugin}`,
+        outcome: 'failure',
+        details: { plugin, reason },
+      });
+    } catch (error) {
+      log.error('breaker_deactivation_failed', { plugin, error });
+    } finally {
+      pending.delete(plugin);
+    }
+  }
+  const guard = createKernelGuard({ limits, timers: /** @type {any} */ (timers), log, onOpen: onBreaker });
+
+  return {
+    guard,
+    timerCount: (name) => timers.take(name),
+    async start() {
+      timers.install();
+      guard.start();
+    },
+    async stop() {
+      guard.close();
+      timers.uninstall();
+    },
+    breakers: () => guard.states(),
+    beforeReactivate: (name) => guard.reset(name),
+  };
+}
