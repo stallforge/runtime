@@ -11,8 +11,7 @@ const dirs = [path.join(root, 'migrations/core'), path.join(root, 'migrations/po
 function tablesFrom(sql, file) {
   const found = [];
   const re = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(([\s\S]*?)\)\s*;/gi;
-  let match;
-  while ((match = re.exec(sql)) !== null) {
+  for (const match of sql.matchAll(re)) {
     const name = match[1];
     const body = match[2];
     const tenant = /^\s*tenant_id\s+TEXT\s+NOT\s+NULL\b/im.test(body);
