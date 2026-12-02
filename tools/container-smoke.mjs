@@ -2,6 +2,7 @@
 // Needs Docker with Compose. Exit 0 all checks passed, 1 a check failed, 2 NOT RUN (no Docker). Usage: node tools/container-smoke.mjs
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -129,6 +130,7 @@ try {
   check('the run completed', false, err.message ?? String(error));
 } finally {
   compose(['down', '-v']);
+  fs.rmSync(path.join(root, '.image-context'), { recursive: true, force: true });
 }
 console.log(results.every(Boolean) ? 'smoke passed' : 'smoke FAILED');
 process.exit(results.every(Boolean) ? 0 : 1);
