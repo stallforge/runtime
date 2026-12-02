@@ -94,7 +94,9 @@ test('postgres three runners run a job once per tick', { skip: skipPg }, async (
   assert.equal(runs(), 10);
   const losers = jobs.flatMap((job) => job.api.status().map((row) => row.last?.code)).filter(Boolean);
   assert.ok(losers.includes('tick_taken'));
-  const remaining = await store.get("SELECT COUNT(*) AS n FROM pg_locks WHERE locktype = 'advisory'");
+  const remaining = await store.get(
+    "SELECT COUNT(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()",
+  );
   assert.equal(Number(remaining?.n ?? 0), 0);
   const ticks = createJobTicks({ store, runnerId: 'prune', clock });
   const old = await store.run('INSERT INTO job_ticks (job_key, tick, ran_at, runner) VALUES (?, ?, ?, ?)', [
