@@ -248,8 +248,7 @@ export async function runDoctor({
       ),
     );
   checks.push(checkDataDir(config.paths));
-  /** @type {any} */
-  let store = null;
+  let store = /** @type {any} */ (null);
   if (!fs.existsSync(config.paths.systemDb)) {
     checks.push(
       line('store', 'ok', 'there is no system store yet; the first start creates it'),
