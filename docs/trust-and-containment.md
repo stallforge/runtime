@@ -14,6 +14,10 @@ Plugins declare a trust level in the plugin list.
 
 Before a plugin module is imported, the loader scans the bundle source. Imports of runtime internals, bare packages outside the allow-list, and forbidden Node modules are refused with a closed API code. The scan is a heuristic and is stricter than the stated requirement: a plugin that reaches for internals never runs, and a probe in the refused module stays unset. The scan is not a substitute for review.
 
+## Bundle hash and load key
+
+The loader reads the bundle bytes only after the recorded SHA-256 matches, and imports the file named by that hash (or the manifest entry) with a `sha` and a fresh `load` query so each load is a new module instance. That guarantees a substituted file is refused before import and that two loads of the same plugin do not share module state. It does not verify a signature (there is no registry signature yet), it never evicts earlier module instances from memory, and tier 0 (official database) plugins still run in-process with the kernel.
+
 ## Guard (in-process)
 
 Each plugin call runs under the kernel guard:

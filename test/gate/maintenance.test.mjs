@@ -47,9 +47,9 @@ test('maintenance mode persists, refuses writes, keeps sign-in and the toggle re
   assert.equal(gateCheck.ok, true);
   assert.equal(gateCheck.detail.writes, 'refused');
 
-  const listed = h.kernel.layer.routes().some(
-    (route) => route.path === '/api/system/maintenance' && route.policy?.permission === 'system:maintenance',
-  );
+  const listed = h.kernel.layer
+    .routes()
+    .some((route) => route.path === '/api/system/maintenance' && route.policy?.permission === 'system:maintenance');
   assert.equal(listed, true);
 
   const changed = (await entries(h.kernel.audit, 'setting.change')).filter(

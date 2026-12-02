@@ -23,6 +23,22 @@ test('the real runtime tree passes every boundary rule', () => {
   assert.deepEqual(checkBoundaries(REAL).violations, []);
 });
 
+test('createRouteLayer and startServer stay inside the assembly (and commands for startServer)', (t) => {
+  const root = tree(t, {
+    'src/http/layer.mjs': 'export function createRouteLayer() {}\ncreateRouteLayer();\n',
+    'src/kernel/assemble.mjs':
+      "import { createRouteLayer } from '../http/layer.mjs';\nimport { startServer } from '../http/server.mjs';\ncreateRouteLayer();\nstartServer();\n",
+    'src/commands/serve.mjs': "import { startServer } from '../http/server.mjs';\nstartServer();\n",
+    'src/rogue.mjs':
+      "import { createRouteLayer } from './http/layer.mjs';\nimport { startServer } from './http/server.mjs';\ncreateRouteLayer();\nstartServer();\n",
+  });
+  const found = checkBoundaries(root).violations.join('\n');
+  assert.match(found, /src\/rogue\.mjs.*createRouteLayer/);
+  assert.match(found, /src\/rogue\.mjs.*startServer/);
+  assert.doesNotMatch(found, /src\/kernel\/assemble\.mjs.*createRouteLayer/);
+  assert.doesNotMatch(found, /src\/commands\/serve\.mjs.*startServer/);
+});
+
 test('core code that imports the test host, a plugin package, fixtures or a plugins folder, or names a plugin, is reported', (t) => {
   const root = tree(t, {
     'plugins/shop-pay/index.mjs': 'export default {};\n',

@@ -103,7 +103,10 @@ test('holds of one reason are counted; release twice is harmless; invalid reason
   assert.equal(gate.isHeld(), false);
   gate.assertWritable();
   gate.hold('cutover');
-  assert.throws(() => gate.assertWritable(), (error) => error.details.reason === 'cutover');
+  assert.throws(
+    () => gate.assertWritable(),
+    (error) => error.details.reason === 'cutover',
+  );
 });
 
 test('gateExempt writes pass a maintenance hold but not a swap or cutover hold', async () => {
@@ -127,10 +130,16 @@ test('drain waits for in-flight counted requests and drainables, not for later o
   gate.admit({ method: 'POST', gateExempt: true });
   assert.equal(gate.inFlight(), 1);
   let finished = false;
-  gate.addDrainable('slow', () => new Promise((resolve) => setTimeout(() => {
-    finished = true;
-    resolve();
-  }, 20)));
+  gate.addDrainable(
+    'slow',
+    () =>
+      new Promise((resolve) =>
+        setTimeout(() => {
+          finished = true;
+          resolve();
+        }, 20),
+      ),
+  );
   const draining = gate.drain({ timeoutMs: 200 });
   const late = gate.admit({ method: 'POST', gateExempt: false });
   releaseToken();
@@ -139,12 +148,9 @@ test('drain waits for in-flight counted requests and drainables, not for later o
   assert.equal(finished, true);
   assert.equal(gate.inFlight(), 1);
   late();
-  const timed = await new Promise(async (resolve) => {
-    const hold = gate.admit({ method: 'POST', gateExempt: false });
-    const outcome = await gate.drain({ timeoutMs: 30 });
-    hold();
-    resolve(outcome);
-  });
+  const hold = gate.admit({ method: 'POST', gateExempt: false });
+  const timed = await gate.drain({ timeoutMs: 30 });
+  hold();
   assert.equal(timed.ok, false);
   assert.ok(timed.inFlight >= 1);
   gate.addDrainable('boom', async () => {

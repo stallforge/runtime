@@ -60,6 +60,24 @@ export const RULES = [
       ...specifiers(text).filter((s) => s === 'pg' || s === 'postgres' || s.startsWith('pg/')),
     ],
   },
+  {
+    name: 'createRouteLayer is called only in the layer module and the assembly; startServer only in the assembly and commands',
+    check: (file, text) => {
+      const findings = [];
+      if (/\bcreateRouteLayer\s*\(/.test(text) && file !== LAYER && file !== 'src/kernel/assemble.mjs') {
+        findings.push('createRouteLayer call outside the layer and assembly');
+      }
+      if (
+        /\bstartServer\s*\(/.test(text) &&
+        file !== SERVER &&
+        file !== 'src/kernel/assemble.mjs' &&
+        !file.startsWith('src/commands/')
+      ) {
+        findings.push('startServer call outside the assembly and commands');
+      }
+      return findings;
+    },
+  },
 ];
 
 const NODE_ALLOWED = /^node:(buffer|util|events|path|url|assert|string_decoder)$/;

@@ -174,13 +174,7 @@ export async function createKernel(options = {}) {
         gate,
         services: { auth, setup, readiness, metricsToken: tokenMatcher(config.metricsToken) },
       });
-      registerRoutes(layer, [
-        ...coreRoutes,
-        ...authRoutes,
-        ...setupRoutes,
-        ...activationRoutes,
-        ...maintenanceRoutes,
-      ]);
+      registerRoutes(layer, [...coreRoutes, ...authRoutes, ...setupRoutes, ...activationRoutes, ...maintenanceRoutes]);
       registerRoutes(layer, loader?.appRoutes?.(state) ?? []);
       return { layer, routeCount: layer.routes().length };
     }

@@ -107,7 +107,10 @@ test('a second replace during one gives busy', async () => {
     state: { label: 'new' },
     prepare: () => new Promise((resolve) => setTimeout(resolve, 40)),
   });
-  await assert.rejects(() => swap.replace({}), (error) => error instanceof SwapError && error.code === 'busy');
+  await assert.rejects(
+    () => swap.replace({}),
+    (error) => error instanceof SwapError && error.code === 'busy',
+  );
   await first;
   assert.equal((await call(swap, 'GET', '/who')).json.label, 'new');
 });
