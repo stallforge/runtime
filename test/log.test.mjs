@@ -81,3 +81,12 @@ test('fields cannot overwrite time, level or message; child loggers merge base f
   });
   assert.doesNotThrow(() => broken.error('still fine'));
 });
+
+test('credential-looking string values are redacted even when the key is ordinary', () => {
+  const { logger, last } = capture();
+  logger.info('sec', { note: 'Bearer abc.def', basic: 'Basic dXNlcjpwYXNz', fine: 'hello' });
+  const out = last();
+  assert.equal(out.fine, 'hello');
+  assert.equal(out.note, REDACTED);
+  assert.equal(out.basic, REDACTED);
+});

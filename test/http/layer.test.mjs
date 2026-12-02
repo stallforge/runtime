@@ -266,7 +266,7 @@ test('error envelope, request id and shutdown', async () => {
   assert.equal(boom.status, 500);
   assert.equal(boom.json.error.code, 'internal_error');
   assert.ok(!boom.text.includes('secret stack'));
-  assert.ok(log.records().some((r) => r.event === 'request_failed'));
+  assert.ok(log.records().some((r) => r.msg === 'request_failed'));
   const badstatus = await call(layer, 'POST', '/t/err/a', { headers: as('staff'), body: { name: 'badstatus' } });
   assert.equal(badstatus.status, 500);
   const keep = await call(layer, 'POST', '/t/err/a', {
