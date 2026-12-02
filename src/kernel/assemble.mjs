@@ -8,6 +8,7 @@ import { chainAuthenticators } from '../auth/authenticate.mjs';
 import { createRateLimiter } from '../auth/rate-limit.mjs';
 import { createAuthService } from '../auth/service.mjs';
 import { derivePaths, loadConfig } from '../config/index.mjs';
+import { createActiveStore } from '../database/active.mjs';
 import { routes as coreRoutes } from '../http/core.routes.mjs';
 import { createRouteLayer } from '../http/layer.mjs';
 import { createLifecycle } from '../http/lifecycle.mjs';
@@ -68,10 +69,17 @@ export async function createKernel(options = {}) {
       generated: firstInstall && config.masterKey === null,
     });
 
-    const { store, applied, bootRecord } = await prepareSystemStore({
+    const {
+      store: sqliteStore,
+      applied,
+      bootRecord,
+    } = await prepareSystemStore({
       dataDir: config.paths.dataDir,
       onHookError: (error) => logger.warn('after_commit_hook_failed', { error }),
     });
+    // Modules hold the active store. The cutover retargets it by generation; the SQLite store stays the boot anchor.
+    const active = createActiveStore(sqliteStore, { generation: bootRecord.generation });
+    const store = active.store;
     lifecycle.addShutdownHook('store', () => store.close());
     checkBootRecord(bootRecord);
     logger.info('boot_record', {
@@ -117,7 +125,7 @@ export async function createKernel(options = {}) {
       return { ok: true };
     });
     readiness.add('boot-record', async () => {
-      const current = await readBootRecord(store);
+      const current = await readBootRecord(sqliteStore);
       return { ok: current?.state === 'active' && current.generation === bootRecord.generation };
     });
 
@@ -222,6 +230,8 @@ export async function createKernel(options = {}) {
       config,
       logger,
       store,
+      storeControl: active.control,
+      sqliteStore,
       audit,
       rbac,
       auth,

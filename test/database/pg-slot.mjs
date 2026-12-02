@@ -1,0 +1,102 @@
+// Test support: the built database plugin bundle over a real PostgreSQL server.
+//   PG_PLUGIN_BUNDLE      path of the built single-file bundle
+//   PG_TEST_URL           a superuser connection to a server where tests may create and drop scratch databases
+//   PG_TEST_POOLED_URL    optional: the same server through a transaction-mode pooler that serves any database
+// A missing variable skips the PostgreSQL tests; they are then reported as not run with the reason.
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { createProviderStore } from '../../src/database/provider.mjs';
+
+const bundle = process.env.PG_PLUGIN_BUNDLE ?? '';
+const adminUrl = process.env.PG_TEST_URL ?? '';
+const pooledUrl = process.env.PG_TEST_POOLED_URL ?? '';
+
+export const pgAvailable = (() => {
+  if (bundle === '' || !fs.existsSync(bundle))
+    return { ok: false, reason: 'PG_PLUGIN_BUNDLE is not set or the file is missing' };
+  if (adminUrl === '') return { ok: false, reason: 'PG_TEST_URL is not set' };
+  return { ok: true, reason: '' };
+})();
+export const pooledAvailable = pgAvailable.ok && pooledUrl !== '';
+export const skipPg = pgAvailable.ok ? false : `not run: ${pgAvailable.reason}`;
+export const skipPooled = pooledAvailable ? false : 'not run: PG_TEST_POOLED_URL is not set';
+
+let instances = 0;
+
+/** A fresh instance of the bundle (its own pools and transaction table), so closing one never touches another. */
+export async function openSlot() {
+  if (!pgAvailable.ok) throw new Error(pgAvailable.reason);
+  instances += 1;
+  const module = await import(`${pathToFileURL(bundle).href}?instance=${instances}`);
+  const call = (handler, input) => {
+    const fn = module.handlers[handler];
+    if (typeof fn !== 'function') throw new Error(`the bundle has no handler ${handler}`);
+    return fn(input);
+  };
+  return {
+    call,
+    handlers: module.handlers,
+    close: async () => {
+      await module.handlers.close({});
+      await module.default.dispose?.();
+    },
+  };
+}
+
+const withDatabase = (url, name) => {
+  const next = new URL(url);
+  next.pathname = `/${name}`;
+  return next.toString();
+};
+const describe = (url, pooled) => ({ runtime_url: url, owner_url: url, pooled, tls_mode: 'plain-local' });
+
+/** Creates a scratch database; drop() removes it. `connection` is direct; `pooledConnection` goes through the pooler. */
+export async function scratchDatabase(slot) {
+  const name = `rt_${randomBytes(6).toString('hex')}`;
+  const admin = describe(adminUrl, false);
+  const sql = (text) => slot.call('query', { connection: admin, role: 'owner', sql: text, params: [], mode: 'run' });
+  await sql(`CREATE DATABASE "${name}"`);
+  return {
+    name,
+    connection: describe(withDatabase(adminUrl, name), false),
+    pooledConnection: pooledAvailable ? describe(withDatabase(pooledUrl, name), true) : null,
+    drop: async () => {
+      await sql(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    },
+  };
+}
+
+/** Opens a provider store on a fresh scratch database; everything is closed and dropped when the test ends. */
+export async function newProviderStore(t, { pooled = false, role = 'owner', onHookError } = {}) {
+  const slot = await openSlot();
+  const database = await scratchDatabase(slot);
+  const connection = pooled ? database.pooledConnection : database.connection;
+  const store = await createProviderStore({
+    call: (handler, input) => slot.call(handler, input),
+    connection,
+    role,
+    onHookError,
+  });
+  t.after(async () => {
+    await store.close().catch(() => {});
+    await slot.close().catch(() => {});
+    const cleaner = await openSlot();
+    try {
+      await scratchDatabaseDrop(cleaner, database.name);
+    } finally {
+      await cleaner.close();
+    }
+  });
+  return { store, slot, database, connection, call: (handler, input) => slot.call(handler, input) };
+}
+
+async function scratchDatabaseDrop(slot, name) {
+  await slot.call('query', {
+    connection: describe(adminUrl, false),
+    role: 'owner',
+    sql: `DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`,
+    params: [],
+    mode: 'run',
+  });
+}
