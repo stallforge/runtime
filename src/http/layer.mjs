@@ -269,9 +269,7 @@ export function createRouteLayer(options = {}) {
             throw new HttpError('bad_input', 'Idempotency-Key must be 1 to 255 visible ASCII characters.');
           idempotencyKey = key;
           held =
-            (await /** @type {{ begin: (args: object) => Promise<IdempotencySession> } | null} */ (
-              idempotency
-            )?.begin({
+            (await /** @type {{ begin: (args: object) => Promise<IdempotencySession> } | null} */ (idempotency)?.begin({
               key,
               method: route.method,
               route: route.path,
