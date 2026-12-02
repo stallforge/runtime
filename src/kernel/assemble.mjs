@@ -24,6 +24,7 @@ import { routes as setupRoutes } from '../setup/setup.routes.mjs';
 import { createStageState } from '../setup/stage.mjs';
 import { prepareSystemStore, readBootRecord } from '../store/index.mjs';
 import { checkBootRecord, tokenMatcher } from './boot-checks.mjs';
+import { defaultImagePinsFile, readImagePins } from './image-pins.mjs';
 import { createKernelLoader } from './loader-adapter.mjs';
 import { assertLoader } from './plugin-seam.mjs';
 import { registerRoutes } from './stage-routes.mjs';
@@ -157,6 +158,16 @@ export async function createKernel(options = {}) {
     const register = (routes) => registerRoutes(layer, routes);
     register([...coreRoutes, ...authRoutes, ...setupRoutes]);
 
+    const pinsFile = options.imagePinsFile ?? defaultImagePinsFile();
+    const pinsRead = options.imagePins !== undefined ? null : readImagePins(pinsFile);
+    const imagePins =
+      options.imagePins !== undefined
+        ? options.imagePins
+        : pinsRead === null
+          ? null
+          : pinsRead.problems.length > 0
+            ? (logger.warn('image_pins_invalid', { problems: pinsRead.problems }), pinsRead.pins)
+            : pinsRead.pins;
     const loader = assertLoader(
       createLoader({
         config,
@@ -174,6 +185,7 @@ export async function createKernel(options = {}) {
         stage: { current: stage.current },
         env,
         imageDir,
+        imagePins,
       }),
     );
     readiness.add('plugins', async () => ({
