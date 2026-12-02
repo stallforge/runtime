@@ -33,10 +33,31 @@ function tree(t) {
 test('the context keeps the sibling layout, follows links of links, and excludes tests, secrets, git data and node_modules', (t) => {
   const base = tree(t);
   const root = path.join(base, 'runtime');
-  assert.deepEqual(linkedSiblings(root).map((dir) => path.basename(dir)), ['alpha', 'beta']);
+  assert.deepEqual(
+    linkedSiblings(root).map((dir) => path.basename(dir)),
+    ['alpha', 'beta'],
+  );
   const out = path.join(base, 'out');
   assert.deepEqual(buildContext({ root, out }).siblings, ['alpha', 'beta']);
   const has = (file) => fs.existsSync(path.join(out, file));
-  for (const file of ['runtime/package.json', 'runtime/package-lock.json', 'runtime/src/main.mjs', 'runtime/migrations/core/0001_x.sql', 'alpha/src/index.mjs', 'beta/index.mjs', 'Dockerfile', '.dockerignore']) assert.ok(has(file), file);
-  for (const file of ['runtime/test', 'runtime/.env', 'runtime/node_modules', 'runtime/.git', 'alpha/node_modules', 'alpha/.local']) assert.ok(!has(file), file);
+  for (const file of [
+    'runtime/package.json',
+    'runtime/package-lock.json',
+    'runtime/src/main.mjs',
+    'runtime/migrations/core/0001_x.sql',
+    'alpha/src/index.mjs',
+    'beta/index.mjs',
+    'Dockerfile',
+    '.dockerignore',
+  ])
+    assert.ok(has(file), file);
+  for (const file of [
+    'runtime/test',
+    'runtime/.env',
+    'runtime/node_modules',
+    'runtime/.git',
+    'alpha/node_modules',
+    'alpha/.local',
+  ])
+    assert.ok(!has(file), file);
 });

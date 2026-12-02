@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const SKIP = new Set(['node_modules', '.git', '.github', '.husky', '.cursor', '.local', '.image-context', '.env']);
 const RUNTIME_ITEMS = ['package.json', 'package-lock.json', 'src', 'migrations', 'plugins'];
-const copyTree = (from, to) => fs.cpSync(from, to, { recursive: true, filter: (source) => !SKIP.has(path.basename(source)) });
+const copyTree = (from, to) =>
+  fs.cpSync(from, to, { recursive: true, filter: (source) => !SKIP.has(path.basename(source)) });
 
 export function linkedSiblings(root) {
   const found = new Map();
@@ -48,7 +49,9 @@ if (path.resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const out = path.resolve(flag(process.argv, '--out') ?? path.join(root, '.image-context'));
   const { siblings } = buildContext({ root, out });
-  console.log(`context written to ${out} with the runtime and ${siblings.length ? siblings.join(', ') : 'no linked packages'}`);
+  console.log(
+    `context written to ${out} with the runtime and ${siblings.length ? siblings.join(', ') : 'no linked packages'}`,
+  );
   const tag = flag(process.argv, '--build');
   if (tag !== undefined) process.exit(spawnSync('docker', ['build', '-t', tag, out], { stdio: 'inherit' }).status ?? 1);
 }

@@ -27,13 +27,31 @@ test('the Dockerfile pins the Node 26 slim image by patch and digest, installs f
 
 test('the compose file is plain: one service, read-only root, loopback port, graceful stop, no privilege, no orchestrator or vendor part', () => {
   const text = read('compose.yaml');
-  for (const needle of ['read_only: true', '127.0.0.1:', 'stop_grace_period: 30s', 'cap_drop', 'no-new-privileges:true', 'pull_policy: never']) assert.ok(text.includes(needle), needle);
+  for (const needle of [
+    'read_only: true',
+    '127.0.0.1:',
+    'stop_grace_period: 30s',
+    'cap_drop',
+    'no-new-privileges:true',
+    'pull_policy: never',
+  ])
+    assert.ok(text.includes(needle), needle);
   assert.equal((text.match(/^ {2}[a-z]+:$/gm) ?? []).filter((item) => !['  app:', '  data:'].includes(item)).length, 0);
-  for (const bad of ['privileged', 'network_mode', 'docker.sock', 'deploy:', 'swarm', 'kubernetes']) assert.ok(!text.includes(bad), bad);
+  for (const bad of ['privileged', 'network_mode', 'docker.sock', 'deploy:', 'swarm', 'kubernetes'])
+    assert.ok(!text.includes(bad), bad);
   assert.ok(!/environment:/.test(text), 'settings come from a mounted env file, never inline');
 });
 
 test('the container document names the build step, the single compose command, the token line and the limits', () => {
   const text = read('docs/container.md');
-  for (const needle of ['npm run image:build', 'docker compose up', 'setup_required', 'env-example', 'doctor', 'read-only', 'unhealthy']) assert.ok(text.includes(needle), needle);
+  for (const needle of [
+    'npm run image:build',
+    'docker compose up',
+    'setup_required',
+    'env-example',
+    'doctor',
+    'read-only',
+    'unhealthy',
+  ])
+    assert.ok(text.includes(needle), needle);
 });
