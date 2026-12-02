@@ -26,6 +26,10 @@ export function buildRoutes(manifest, call, stages = routeStagesFor(manifest)) {
       stages,
       policy: { permission: route.policy },
       bodyMode: 'json',
+      // Plugin handlers see every query string the caller sent; the closed default would refuse them all.
+      schema: {
+        query: { type: 'object', additionalProperties: { type: 'string' }, properties: {} },
+      },
       handler: async (ctx) => {
         const request = {
           method: ctx.method,

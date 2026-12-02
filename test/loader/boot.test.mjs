@@ -333,8 +333,8 @@ describe('boot pipeline', () => {
     });
     const { loader } = await boot();
     const { layer } = makeLayer(loader.routes(), { authenticate });
-    const ok = await call(layer, 'GET', '/plugins/hello-routes/greet/world', { headers: as('reader') });
-    assert.deepEqual([ok.status, ok.json], [200, { hello: 'world' }]);
+    const ok = await call(layer, 'GET', '/plugins/hello-routes/greet/world?q=hi', { headers: as('reader') });
+    assert.deepEqual([ok.status, ok.json], [200, { hello: 'world', q: 'hi' }]);
     assert.equal((await call(layer, 'GET', '/plugins/hello-routes/greet/world')).status, 401);
     assert.equal(
       (await call(layer, 'GET', '/plugins/hello-routes/greet/world', { headers: { authorization: 'Bearer nobody' } }))

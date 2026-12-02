@@ -25,7 +25,7 @@ export function pluginSource(name, { extra = '', activate = '', dispose = '' } =
     'export const handlers = {',
     '  ping: async (input) => ({ pong: input?.n ?? 0 }),',
     "  tryNet: async (input, ctx) => { const net = ctx.sdk['network']; const send = net['fetch']; return send({ url: 'https://example.invalid/' }); },",
-    '  greet: async (request) => ({ status: 200, body: { hello: request.params.who } }),',
+    '  greet: async (request) => ({ status: 200, body: { hello: request.params.who, q: request.query?.q ?? null } }),',
     '  peek: async (request) => ({ status: 200, body: { headers: Object.keys(request.headers) } }),',
     "  boom: async () => { throw Object.assign(new Error('nope'), { code: 'conflict' }); },",
     "  crash: async () => { throw new Error('plain failure'); },",
