@@ -29,7 +29,7 @@ Each plugin call runs under the kernel guard:
 What the guard cannot do:
 
 - a first block is detected only after it ends;
-- an infinite synchronous loop cannot be interrupted in-process; the container health check is what restarts the process in that case;
+- an infinite synchronous loop cannot be interrupted in-process; the container shows unhealthy and the operator or the platform restarts it;
 - timers made through promise-based helpers are not tracked.
 
 ## Approval

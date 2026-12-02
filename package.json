@@ -25,7 +25,10 @@
     "check:sqlite-api": "node tools/check-sqlite-api.mjs",
     "prepare": "husky",
     "check:boundaries": "node tools/check-boundaries.mjs",
-    "start": "node src/main.mjs serve"
+    "start": "node src/main.mjs serve",
+    "check:all": "npm run lint && npm run typecheck && npm run brand:check && npm run plan-ids:check && npm run check:deps && npm run check:routes && npm run check:boundaries && npm run check:sqlite-api && npm test",
+    "image:build": "node tools/image-context.mjs --out .image-context --build runtime:local",
+    "smoke:container": "node tools/container-smoke.mjs"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",

@@ -26,6 +26,8 @@ test('both Node versions run, nothing may fail silently, and every check script 
     assert.ok(ci.includes(`npm run ${name}`), name);
   }
   assert.ok(ci.includes('npm test') && ci.includes('npm audit --omit=dev'));
+  assert.ok(ci.includes('EXPECTED') && ci.includes('check:boundaries'));
+  assert.ok(ci.includes('image:') && ci.includes('container-smoke'));
 });
 
 test('every action is pinned to a full commit hash and the only secret is the read token', () => {
