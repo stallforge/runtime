@@ -1,0 +1,26 @@
+{
+  "entries": [
+    {
+      "kind": "argon2id-phc",
+      "password": "password",
+      "hash": "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc",
+      "source": "https://raw.githubusercontent.com/P-H-C/phc-winner-argon2/f57e61e19229e23c4445b85494dbf7c07de721cb/src/test.c lines 233-236 (Argon2id hashtest, password=password, salt=somesalt); fetched 2026-12-02"
+    },
+    {
+      "kind": "argon2id-phc",
+      "password": "password",
+      "hash": "$argon2id$v=19$m=65536,t=2,p=1$ZGlmZnNhbHQ$vfMrBczELrFdWP0ZsfhWsRPaHppYdP3MVEMIVlqoFBw",
+      "source": "https://raw.githubusercontent.com/P-H-C/phc-winner-argon2/f57e61e19229e23c4445b85494dbf7c07de721cb/src/test.c lines 261-264 (Argon2id hashtest, password=password, salt=diffsalt); fetched 2026-12-02"
+    },
+    {
+      "kind": "scrypt-rfc7914",
+      "password": "pleaseletmein",
+      "log_n": 14,
+      "r": 8,
+      "p": 1,
+      "salt_text": "SodiumChloride",
+      "tag_hex": "7023bdcb3afd7348461c06cd81fd38ebfda8fbba904f8e3ea9b543f6545da1f2d5432955613f0fcf62d49705242a9af9e61e85dc0d651e40dfcf017b45575887",
+      "source": "https://www.rfc-editor.org/rfc/rfc7914.txt section 12 third scrypt vector (P=pleaseletmein, S=SodiumChloride, N=16384, r=8, p=1, dkLen=64); fetched 2026-12-02"
+    }
+  ]
+}
