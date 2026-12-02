@@ -18,7 +18,8 @@
       "#sdk": ["./types/sdk-shim.d.ts"],
       "#sdk/scan": ["./types/scan-shim.d.ts"],
       "#contracts/src/manifest/validate.mjs": ["./types/validate-shim.d.ts"],
-      "#contracts/src/manifest/sdk-range.mjs": ["./types/sdk-range-shim.d.ts"]
+      "#contracts/src/manifest/sdk-range.mjs": ["./types/sdk-range-shim.d.ts"],
+      "#sdk/host-contract": ["./types/host-contract-shim.d.ts"]
     }
   },
   "include": ["src/**/*.mjs", "tools/**/*.mjs", "types/**/*.d.ts"]
