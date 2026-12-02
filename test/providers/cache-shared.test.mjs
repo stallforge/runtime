@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createMemoryCache } from '../../src/cache/memory-cache.mjs';
 import { createSharedCache } from '../../src/providers/cache-shared.mjs';
-import { openSqliteStore, openPostgresStore, skipPg } from '../outbox/helpers.mjs';
+import { openPostgresStore, openSqliteStore, skipPg } from '../outbox/helpers.mjs';
 
 test('shared cache applies default ttl on sqlite without publishing', async (t) => {
   let now = Date.parse('2026-01-01T00:00:00.000Z');

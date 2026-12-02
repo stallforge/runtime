@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRouteLayer } from '../../src/http/layer.mjs';
 import { defineRoute, isRoute } from '../../src/http/route.mjs';
-import { as, makeLayer } from './helpers.mjs';
+import { makeLayer } from './helpers.mjs';
 
 const okHandler = async () => ({ body: { ok: true } });
 

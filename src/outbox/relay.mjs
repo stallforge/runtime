@@ -28,10 +28,10 @@ export function createRelay({
     try {
       await runScoped(store, scope, async (tx) => {
         for (const subscriber of subscribers) {
-          const known = await tx.get(
-            'SELECT 1 AS one FROM processed_events WHERE subscriber = ? AND event_id = ?',
-            [subscriber, id],
-          );
+          const known = await tx.get('SELECT 1 AS one FROM processed_events WHERE subscriber = ? AND event_id = ?', [
+            subscriber,
+            id,
+          ]);
           if (known === null)
             await tx.run(
               'INSERT INTO processed_events (tenant_id, store_id, subscriber, event_id, processed_at) VALUES (?, ?, ?, ?, ?)',

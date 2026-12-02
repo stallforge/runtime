@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createEvents } from '../../src/host/events.mjs';
-import { runScoped } from '../../src/tenancy/scope.mjs';
 import { silentLogger } from '../../src/obs/log.mjs';
+import { runScoped } from '../../src/tenancy/scope.mjs';
 import { makeParts, pluginSource } from '../loader/helpers.mjs';
 import { makeOutbox, makeRelay, openStores, skipPg } from './helpers.mjs';
 
@@ -44,66 +44,67 @@ async function withSubscriber(t, outbox) {
 }
 
 for (const engine of ['sqlite', 'postgres']) {
-  test(
-    `${engine}: emit inside a scoped transaction commits with data and the relay delivers once`,
-    { skip: engine === 'postgres' ? skipPg : false },
-    async (t) => {
-      const stores = await openStores(t);
-      const store = engine === 'sqlite' ? stores.sqlite : stores.postgres;
-      const outbox = makeOutbox(store);
-      const { events } = await withSubscriber(t, outbox);
-      const relay = makeRelay({ store, outbox, events, scopes: async () => [scope] });
-      const payload = { session_id: 's1', status: 'captured' };
+  test(`${engine}: emit inside a scoped transaction commits with data and the relay delivers once`, {
+    skip: engine === 'postgres' ? skipPg : false,
+  }, async (t) => {
+    const stores = await openStores(t);
+    const store = engine === 'sqlite' ? stores.sqlite : stores.postgres;
+    const outbox = makeOutbox(store);
+    const { events } = await withSubscriber(t, outbox);
+    const relay = makeRelay({ store, outbox, events, scopes: async () => [scope] });
+    const payload = { session_id: 's1', status: 'captured' };
 
-      await runScoped(store, scope, async (tx) => {
+    await runScoped(store, scope, async (tx) => {
+      await tx.exec(`CREATE TABLE IF NOT EXISTS tracer_note (id TEXT PRIMARY KEY, note TEXT NOT NULL)`);
+      await tx.run('INSERT INTO tracer_note (id, note) VALUES (?, ?)', ['n1', 'hello']);
+      await events.emit('core', 'payment.status_changed', payload, { tx, scope });
+    });
+
+    const pending = await outbox.counts(scope);
+    assert.equal(pending.pending, 1);
+
+    const first = await relay.tick();
+    assert.equal(first.claimed, 1);
+    assert.equal(first.done, 1);
+    assert.equal(globalThis.__envelopes?.length, 1);
+    assert.equal(globalThis.__envelopes[0].name, 'payment.status_changed');
+    assert.equal(globalThis.__envelopes[0].payload.session_id, 's1');
+    assert.ok(globalThis.__envelopes[0].emitted_at);
+
+    const second = await relay.tick();
+    assert.equal(second.claimed, 0);
+    assert.equal(await outbox.counts(scope).then((c) => c.done), 1);
+  });
+
+  test(`${engine}: a thrown error rolls back both the data write and the outbox row`, {
+    skip: engine === 'postgres' ? skipPg : false,
+  }, async (t) => {
+    const stores = await openStores(t);
+    const store = engine === 'sqlite' ? stores.sqlite : stores.postgres;
+    const outbox = makeOutbox(store);
+    const { events } = await withSubscriber(t, outbox);
+
+    await assert.rejects(() =>
+      runScoped(store, scope, async (tx) => {
         await tx.exec(`CREATE TABLE IF NOT EXISTS tracer_note (id TEXT PRIMARY KEY, note TEXT NOT NULL)`);
-        await tx.run('INSERT INTO tracer_note (id, note) VALUES (?, ?)', ['n1', 'hello']);
-        await events.emit('core', 'payment.status_changed', payload, { tx, scope });
-      });
-
-      const pending = await outbox.counts(scope);
-      assert.equal(pending.pending, 1);
-
-      const first = await relay.tick();
-      assert.equal(first.claimed, 1);
-      assert.equal(first.done, 1);
-      assert.equal(globalThis.__envelopes?.length, 1);
-      assert.equal(globalThis.__envelopes[0].name, 'payment.status_changed');
-      assert.equal(globalThis.__envelopes[0].payload.session_id, 's1');
-      assert.ok(globalThis.__envelopes[0].emitted_at);
-
-      const second = await relay.tick();
-      assert.equal(second.claimed, 0);
-      assert.equal(await outbox.counts(scope).then((c) => c.done), 1);
-    },
-  );
-
-  test(
-    `${engine}: a thrown error rolls back both the data write and the outbox row`,
-    { skip: engine === 'postgres' ? skipPg : false },
-    async (t) => {
-      const stores = await openStores(t);
-      const store = engine === 'sqlite' ? stores.sqlite : stores.postgres;
-      const outbox = makeOutbox(store);
-      const { events } = await withSubscriber(t, outbox);
-
-      await assert.rejects(() =>
-        runScoped(store, scope, async (tx) => {
-          await tx.exec(`CREATE TABLE IF NOT EXISTS tracer_note (id TEXT PRIMARY KEY, note TEXT NOT NULL)`);
-          await tx.run('INSERT INTO tracer_note (id, note) VALUES (?, ?)', ['n2', 'bye']);
-          await events.emit('core', 'payment.status_changed', { session_id: 's2', status: 'captured' }, {
+        await tx.run('INSERT INTO tracer_note (id, note) VALUES (?, ?)', ['n2', 'bye']);
+        await events.emit(
+          'core',
+          'payment.status_changed',
+          { session_id: 's2', status: 'captured' },
+          {
             tx,
             scope,
-          });
-          throw new Error('boom');
-        }),
-      );
+          },
+        );
+        throw new Error('boom');
+      }),
+    );
 
-      assert.equal(await outbox.counts(scope).then((c) => c.pending + c.done + c.dead), 0);
-      const row = await store.get('SELECT id FROM tracer_note WHERE id = ?', ['n2']).catch(() => null);
-      assert.equal(row, null);
-    },
-  );
+    assert.equal(await outbox.counts(scope).then((c) => c.pending + c.done + c.dead), 0);
+    const row = await store.get('SELECT id FROM tracer_note WHERE id = ?', ['n2']).catch(() => null);
+    assert.equal(row, null);
+  });
 }
 
 test('without an outbox, createEvents still fans out in process', async (t) => {

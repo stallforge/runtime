@@ -37,10 +37,10 @@ test('failures retry with backoff then park as dead; requeue resumes later versi
     entity: { type: 'pay', id: 'p1', version: 2 },
   });
 
-  let fails = 0;
+  let _fails = 0;
   const events = {
     deliver: async () => {
-      fails += 1;
+      _fails += 1;
       return { delivered: [], failed: [{ plugin: 'watcher', code: 'handler_failed' }] };
     },
   };

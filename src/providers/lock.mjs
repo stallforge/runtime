@@ -9,7 +9,8 @@ export function advisoryKey(text) {
 
 /** Takes the transaction-level advisory lock on PostgreSQL; on SQLite the single writer already serializes. */
 export async function txLock(tx, kind, name) {
-  if (kind === 'postgres') await tx.get('SELECT pg_advisory_xact_lock(CAST(? AS BIGINT)) AS locked', [advisoryKey(name)]);
+  if (kind === 'postgres')
+    await tx.get('SELECT pg_advisory_xact_lock(CAST(? AS BIGINT)) AS locked', [advisoryKey(name)]);
 }
 
 /** Locks held across transactions: a lease row with an owner token and an expiry. */
@@ -47,8 +48,7 @@ export function createLeaseLocks({ store, clock = () => new Date() }) {
           return { acquired: true, token: mine };
         });
       } catch (error) {
-        if (/** @type {{ code?: string }} */ (error)?.code === 'store_unique')
-          return { acquired: false, token: null };
+        if (/** @type {{ code?: string }} */ (error)?.code === 'store_unique') return { acquired: false, token: null };
         throw error;
       }
     },

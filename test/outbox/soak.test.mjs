@@ -19,15 +19,11 @@ test('analyze detects order violations and gaps', () => {
   assert.equal(good.skipped, 0);
 });
 
-test(
-  'outbox soak runs for five seconds without skips',
-  { skip: skipPg },
-  async () => {
-    const { runSoak } = await import('../../tools/lib/outbox-soak-run.mjs');
-    const result = await runSoak({ seconds: 5, writers: 4, scopes: 2 });
-    assert.equal(result.skipped, 0, JSON.stringify(result));
-    assert.equal(result.order_violations, 0, JSON.stringify(result));
-    assert.ok(result.committed > 0);
-    assert.ok(result.delivered > 0);
-  },
-);
+test('outbox soak runs for five seconds without skips', { skip: skipPg }, async () => {
+  const { runSoak } = await import('../../tools/lib/outbox-soak-run.mjs');
+  const result = await runSoak({ seconds: 5, writers: 4, scopes: 2 });
+  assert.equal(result.skipped, 0, JSON.stringify(result));
+  assert.equal(result.order_violations, 0, JSON.stringify(result));
+  assert.ok(result.committed > 0);
+  assert.ok(result.delivered > 0);
+});

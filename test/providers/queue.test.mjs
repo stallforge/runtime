@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDatabaseQueue } from '../../src/providers/queue.mjs';
-import { openSqliteStore, openPostgresStore, skipPg } from '../outbox/helpers.mjs';
+import { openPostgresStore, openSqliteStore, skipPg } from '../outbox/helpers.mjs';
 
 const scope = { tenant: 't1', store: 's1' };
 
@@ -35,8 +35,7 @@ test('payload over 256 KiB fails', async (t) => {
 test('postgres concurrent reservers never share a message', { skip: skipPg }, async (t) => {
   const store = await openPostgresStore(t);
   const queue = createDatabaseQueue({ store });
-  for (let i = 0; i < 100; i += 1)
-    await queue.enqueue({ queue: 'jobs', payload: { i }, scope });
+  for (let i = 0; i < 100; i += 1) await queue.enqueue({ queue: 'jobs', payload: { i }, scope });
   const got = await Promise.all(
     Array.from({ length: 20 }, () => queue.reserve({ queue: 'jobs', scope, max: 10, visibility_seconds: 30 })),
   );

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { advisoryKey, createLeaseLocks, txLock } from '../../src/providers/lock.mjs';
-import { openSqliteStore, openPostgresStore, skipPg } from '../outbox/helpers.mjs';
+import { openPostgresStore, openSqliteStore, skipPg } from '../outbox/helpers.mjs';
 
 test('advisoryKey is stable and signed 64-bit', () => {
   assert.equal(advisoryKey('a'), advisoryKey('a'));

@@ -1,15 +1,15 @@
 // Runs the contract slot-shape cases against a handler map.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { substitute, subsetProblems } from '#contracts/src/slot-shapes/cases.mjs';
-import queueShape from '#contracts/slot-shapes/queue.json' with { type: 'json' };
-import lockShape from '#contracts/slot-shapes/lock.json' with { type: 'json' };
 import cacheShape from '#contracts/slot-shapes/cache.json' with { type: 'json' };
+import lockShape from '#contracts/slot-shapes/lock.json' with { type: 'json' };
+import queueShape from '#contracts/slot-shapes/queue.json' with { type: 'json' };
+import { subsetProblems, substitute } from '#contracts/src/slot-shapes/cases.mjs';
 import { createMemoryCache } from '../../src/cache/memory-cache.mjs';
-import { createDatabaseQueue } from '../../src/providers/queue.mjs';
-import { createLeaseLocks } from '../../src/providers/lock.mjs';
 import { createSharedCache } from '../../src/providers/cache-shared.mjs';
-import { openSqliteStore, openPostgresStore, skipPg } from '../outbox/helpers.mjs';
+import { createLeaseLocks } from '../../src/providers/lock.mjs';
+import { createDatabaseQueue } from '../../src/providers/queue.mjs';
+import { openPostgresStore, openSqliteStore, skipPg } from '../outbox/helpers.mjs';
 
 const DEFAULT_SCOPE = { tenant: 't1', store: 's1' };
 
@@ -77,7 +77,9 @@ function register(label, shape, openHandlers, { skip = false } = {}) {
   }
 }
 
-register('sqlite queue', queueShape, async (t) => queueHandlers(createDatabaseQueue({ store: await openSqliteStore(t) })));
+register('sqlite queue', queueShape, async (t) =>
+  queueHandlers(createDatabaseQueue({ store: await openSqliteStore(t) })),
+);
 register(
   'postgres queue',
   queueShape,

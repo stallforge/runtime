@@ -4,7 +4,12 @@ import { normalizeScope, runScoped } from '../tenancy/scope.mjs';
 const QUEUE = /^[a-z][a-z0-9_.-]{0,63}$/;
 const MAX_PAYLOAD = 262_144;
 
-export function createDatabaseQueue({ store, clock = () => new Date(), newId = defaultNewId, scope = () => ({ tenant: null, store: null }) }) {
+export function createDatabaseQueue({
+  store,
+  clock = () => new Date(),
+  newId = defaultNewId,
+  scope = () => ({ tenant: null, store: null }),
+}) {
   const now = () => nowIso(clock());
   const later = (seconds) => nowIso(new Date(clock().getTime() + seconds * 1000));
 
@@ -77,10 +82,10 @@ export function createDatabaseQueue({ store, clock = () => new Date(), newId = d
       const ids = found.map((row) => row.id);
       if (ids.length === 0) return [];
       const marks = ids.map(() => '?').join(', ');
-      await tx.run(
-        `UPDATE job_queue SET reserved_until = ?, attempts = attempts + 1 WHERE id IN (${marks})`,
-        [until, ...ids],
-      );
+      await tx.run(`UPDATE job_queue SET reserved_until = ?, attempts = attempts + 1 WHERE id IN (${marks})`, [
+        until,
+        ...ids,
+      ]);
       const rows = await tx.all(
         `SELECT id, payload_json, attempts FROM job_queue WHERE id IN (${marks}) ORDER BY created_at, id`,
         ids,

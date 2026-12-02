@@ -2,14 +2,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { prepareProviderStore } from '../../src/database/prepare.mjs';
+import { silentLogger } from '../../src/obs/log.mjs';
 import { createOutbox } from '../../src/outbox/outbox.mjs';
 import { createRelay } from '../../src/outbox/relay.mjs';
 import { prepareSystemStore } from '../../src/store/index.mjs';
 import { PLATFORM_SCOPE } from '../../src/tenancy/scope.mjs';
-import { openSlot, scratchDatabase, skipPg, pgAvailable } from '../database/pg-slot.mjs';
-import { silentLogger } from '../../src/obs/log.mjs';
+import { openSlot, pgAvailable, scratchDatabase, skipPg } from '../database/pg-slot.mjs';
 
-export { skipPg, pgAvailable };
+export { pgAvailable, skipPg };
 
 export async function openSqliteStore(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'outbox-'));

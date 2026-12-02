@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createActiveStore } from '../../src/database/active.mjs';
-import { StoreError } from '../../src/store/errors.mjs';
 import { openSystemStore } from '../../src/store/sqlite-store.mjs';
 
 const code = (expected) => (error) => {

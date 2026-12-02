@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { makeParts, pluginSource, sha256, writePlugin } from './helpers.mjs';
+import { makeParts, pluginSource, writePlugin } from './helpers.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 

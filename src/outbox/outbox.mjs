@@ -41,7 +41,14 @@ export function createOutbox({ store, clock = () => new Date(), newId = defaultN
     const entity = event.entity ?? { type: 'event', id, version: 1 };
     if (!Number.isInteger(entity.version) || entity.version < 1)
       throw new StoreError('store_misuse', 'the entity version must be a whole number of at least 1');
-    return { id, scope: normalizeScope(event.scope), entity, name: event.name, source: String(event.source ?? 'core'), payload };
+    return {
+      id,
+      scope: normalizeScope(event.scope),
+      entity,
+      name: event.name,
+      source: String(event.source ?? 'core'),
+      payload,
+    };
   }
 
   /** With a transaction the event joins it (the transaction must carry the same scope); without one it gets its own. */
@@ -51,7 +58,19 @@ export function createOutbox({ store, clock = () => new Date(), newId = defaultN
       writer.run(
         `INSERT INTO event_outbox (id, tenant_id, store_id, entity_type, entity_id, entity_version, name, source, payload_json, status, attempts, available_at, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
-        [row.id, row.scope.tenant, row.scope.store, row.entity.type, row.entity.id, row.entity.version, row.name, row.source, row.payload, now(), now()],
+        [
+          row.id,
+          row.scope.tenant,
+          row.scope.store,
+          row.entity.type,
+          row.entity.id,
+          row.entity.version,
+          row.name,
+          row.source,
+          row.payload,
+          now(),
+          now(),
+        ],
       );
     if (tx) await write(tx);
     else await runScoped(store, row.scope, write);
@@ -70,14 +89,21 @@ export function createOutbox({ store, clock = () => new Date(), newId = defaultN
       const ids = found.map((row) => row.id);
       if (ids.length === 0) return [];
       const marks = ids.map(() => '?').join(', ');
-      await tx.run(`UPDATE event_outbox SET claimed_by = ?, claimed_until = ? WHERE id IN (${marks})`, [runnerId, later(cfg.leaseMs), ...ids]);
+      await tx.run(`UPDATE event_outbox SET claimed_by = ?, claimed_until = ? WHERE id IN (${marks})`, [
+        runnerId,
+        later(cfg.leaseMs),
+        ...ids,
+      ]);
       return tx.all(`SELECT ${COLUMNS} FROM event_outbox WHERE id IN (${marks}) ORDER BY created_at, id`, ids);
     });
   }
 
   const complete = (scope, id) =>
     runScoped(store, scope, (tx) =>
-      tx.run("UPDATE event_outbox SET status = 'done', done_at = ?, claimed_until = NULL WHERE id = ? AND status = 'pending'", [now(), id]),
+      tx.run(
+        "UPDATE event_outbox SET status = 'done', done_at = ?, claimed_until = NULL WHERE id = ? AND status = 'pending'",
+        [now(), id],
+      ),
     );
 
   async function fail(scope, row, code) {
@@ -94,7 +120,10 @@ export function createOutbox({ store, clock = () => new Date(), newId = defaultN
 
   const requeue = (scope, id) =>
     runScoped(store, scope, (tx) =>
-      tx.run("UPDATE event_outbox SET status = 'pending', attempts = 0, available_at = ?, last_error = NULL WHERE id = ? AND status = 'dead'", [now(), id]),
+      tx.run(
+        "UPDATE event_outbox SET status = 'pending', attempts = 0, available_at = ?, last_error = NULL WHERE id = ? AND status = 'dead'",
+        [now(), id],
+      ),
     );
 
   async function prune(scope) {
@@ -108,7 +137,9 @@ export function createOutbox({ store, clock = () => new Date(), newId = defaultN
   }
 
   async function counts(scope) {
-    const rows = await runScoped(store, scope, (tx) => tx.all('SELECT status, COUNT(*) AS n FROM event_outbox GROUP BY status', []));
+    const rows = await runScoped(store, scope, (tx) =>
+      tx.all('SELECT status, COUNT(*) AS n FROM event_outbox GROUP BY status', []),
+    );
     const out = { pending: 0, done: 0, dead: 0 };
     for (const row of rows) out[row.status] = Number(row.n);
     return out;

@@ -6,16 +6,6 @@ import { makeOutbox, makeRelay, openSqliteStore } from './helpers.mjs';
 
 const scope = { tenant: 'tenant-a', store: 'store-a' };
 
-function eventsRecording(order) {
-  return createEvents({
-    call: async () => null,
-    manifestOf: () => ({ events: { subscribes: [] } }),
-    isActive: () => true,
-    claimants: () => ['watcher'],
-    log: silentLogger,
-  });
-}
-
 test('versions of one entity deliver in order across ticks', async (t) => {
   const store = await openSqliteStore(t);
   const outbox = makeOutbox(store);
@@ -31,7 +21,7 @@ test('versions of one entity deliver in order across ticks', async (t) => {
   });
   // Force deliver targets via claimants path using catalogued event name on envelope.
   const original = events.deliver.bind(events);
-  events.deliver = async (envelope, opts) => {
+  events.deliver = async (envelope) => {
     order.push(envelope.payload.v);
     return { delivered: ['watcher'], failed: [] };
   };
