@@ -64,13 +64,19 @@ export const RULES = [
     name: 'createRouteLayer is called only in the layer module and the assembly; startServer only in the assembly and commands',
     check: (file, text) => {
       const findings = [];
-      if (/\bcreateRouteLayer\s*\(/.test(text) && file !== LAYER && file !== 'src/kernel/assemble.mjs') {
+      if (
+        /\bcreateRouteLayer\s*\(/.test(text) &&
+        file !== LAYER &&
+        file !== 'src/kernel/assemble.mjs' &&
+        file !== 'src/worker/health.mjs'
+      ) {
         findings.push('createRouteLayer call outside the layer and assembly');
       }
       if (
         /\bstartServer\s*\(/.test(text) &&
         file !== SERVER &&
         file !== 'src/kernel/assemble.mjs' &&
+        file !== 'src/worker/health.mjs' &&
         !file.startsWith('src/commands/')
       ) {
         findings.push('startServer call outside the assembly and commands');

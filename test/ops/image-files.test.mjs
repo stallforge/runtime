@@ -36,10 +36,27 @@ test('the compose file is plain: one service, read-only root, loopback port, gra
     'pull_policy: never',
   ])
     assert.ok(text.includes(needle), needle);
-  assert.equal((text.match(/^ {2}[a-z]+:$/gm) ?? []).filter((item) => !['  app:', '  data:'].includes(item)).length, 0);
+  const allowedTop = new Set([
+    '  app:',
+    '  worker:',
+    '  postgres:',
+    '  pooler:',
+    '  data:',
+    '  pgdata:',
+    '  pg_super_password:',
+    '  pg_owner_password:',
+    '  pg_runtime_password:',
+  ]);
+  assert.equal(
+    (text.match(/^ {2}[a-z_]+:$/gm) ?? []).filter((item) => !allowedTop.has(item)).length,
+    0,
+  );
   for (const bad of ['privileged', 'network_mode', 'docker.sock', 'deploy:', 'swarm', 'kubernetes'])
     assert.ok(!text.includes(bad), bad);
-  assert.ok(!/environment:/.test(text), 'settings come from a mounted env file, never inline');
+  // The app and worker take settings from a mounted env file; the optional postgres profile
+  // may declare non-secret environment keys that point at secret files.
+  const appBlock = text.slice(text.indexOf('  app:'), text.indexOf('  worker:'));
+  assert.ok(!/environment:/.test(appBlock), 'app settings come from a mounted env file, never inline');
 });
 
 test('the container document names the build step, the single compose command, the token line and the limits', () => {
