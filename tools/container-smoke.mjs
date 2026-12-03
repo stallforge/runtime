@@ -74,7 +74,9 @@ try {
   if (!check(`image built (${tag})`, built.status === 0)) throw new Error('build failed');
   check('compose up started the service', compose(['up', '-d']).status === 0);
   const id = compose(['ps', '-q', 'app']).stdout.trim();
-  check('liveness answers 200', await until(live, 60000));
+  const liveOk = await until(live, 60000);
+  if (!liveOk) console.log(compose(['logs', '--no-log-prefix', 'app']).stdout.slice(-4000));
+  check('liveness answers 200', liveOk);
   const printed = logLines().filter((item) => item.msg === 'setup_required');
   check(
     'the setup token and URL are printed once',
