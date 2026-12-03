@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { errorAnswer, lowerHeaders } from '#sdk/host-contract';
 import { envName } from '../../src/config/index.mjs';
@@ -10,9 +11,13 @@ import { conformanceAuditView } from '../../src/guard/audit-view.mjs';
 import { createKernel } from '../../src/kernel/assemble.mjs';
 import { createKernelLoader } from '../../src/kernel/loader-adapter.mjs';
 import { readManifest } from '../../src/loader/bundle.mjs';
+import { dropDatabase, openSlot } from '../database/pg-slot.mjs';
 import { createPhaseTimer } from '../support/conformance-timing.mjs';
 import { pgEnv } from '../support/pg-env.mjs';
+import { waitFor } from '../support/wait.mjs';
 import { makeCommerceInstance } from '../worker/helpers.mjs';
+import { pickSlot, templateNameFor } from './pg-slots.mjs';
+import { checksumDirectory, restoreSlot } from './pg-snapshot.mjs';
 
 const NAME = /^[a-z][a-z0-9-]{0,62}$/;
 const PLATFORM_HEADERS = new Set([
@@ -119,11 +124,27 @@ export function createPgKernelAdapter() {
         throw Object.assign(new Error(reason), { code: 'pg_not_run' });
       },
       notRun: reason,
+      wouldUseFresh: () => true,
+      markGroupSeen: () => {},
     };
   }
+  /** @type {Set<string>} */
+  const seenGroups = new Set();
+  /** @type {Map<string, Awaited<ReturnType<typeof buildSnapshot>>>} */
+  const snapshots = new Map();
+  const slot = pickSlot();
+  const snapshotRoot = path.join(os.tmpdir(), `conf-adapt-${process.pid}-${slot}`);
+  fs.mkdirSync(snapshotRoot, { recursive: true });
+
+  const wouldUseFresh = (group) => process.env.CONFORMANCE_FRESH === '1' || !group || !seenGroups.has(group);
+
   return {
     name: 'kernel-postgres',
-    async create({ limits, group: _group, id: _id } = {}) {
+    wouldUseFresh,
+    markGroupSeen: (group) => {
+      if (group) seenGroups.add(group);
+    },
+    async create({ limits, group = null, id: _id } = {}) {
       const hooks = [];
       const timer = createPhaseTimer();
       const t = {
@@ -131,22 +152,95 @@ export function createPgKernelAdapter() {
           hooks.push(fn);
         },
       };
-      const instance = await makeCommerceInstance(t);
-      const dataDir = instance.dataDir;
-      const imageDir = instance.imageDir;
-      const email = instance.admin.email;
-      const password = instance.admin.password;
+      const fresh = wouldUseFresh(group) || !snapshots.has(slot);
+      let dataDir;
+      let imageDir;
+      let email;
+      let password;
+      let masterKey;
+      let instanceEnv;
+      if (fresh) {
+        // Full cutover into the fixed slot name (boot record seals this URL).
+        const instance = await makeCommerceInstance(t, { databaseName: slot, keepDatabase: true });
+        dataDir = instance.dataDir;
+        imageDir = instance.imageDir;
+        email = instance.admin.email;
+        password = instance.admin.password;
+        masterKey = instance.masterKey;
+        instanceEnv = instance.env;
+        if (process.env.CONFORMANCE_FRESH !== '1') {
+          const template = templateNameFor(slot);
+          const admin = await openSlot();
+          try {
+            const adminConn = {
+              runtime_url: process.env.PG_TEST_URL,
+              owner_url: process.env.PG_TEST_URL,
+              pooled: false,
+              tls_mode: 'plain-local',
+              local: true,
+            };
+            const sql = (text, params = [], mode = 'run') =>
+              admin.call('query', { connection: adminConn, role: 'owner', sql: text, params, mode });
+            await sql(
+              `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ? AND pid <> pg_backend_pid()`,
+              [slot],
+              'all',
+            ).catch(() => undefined);
+            await dropDatabase(admin, template);
+            await sql(`CREATE DATABASE "${template}" TEMPLATE "${slot}"`);
+          } finally {
+            await admin.close().catch(() => {});
+          }
+          const snapDir = path.join(snapshotRoot, 'snapshot-data');
+          fs.rmSync(snapDir, { recursive: true, force: true });
+          fs.cpSync(dataDir, snapDir, { recursive: true });
+          const sharedImage = path.join(snapshotRoot, 'shared-image');
+          fs.rmSync(sharedImage, { recursive: true, force: true });
+          fs.cpSync(imageDir, sharedImage, { recursive: true });
+          fs.writeFileSync(path.join(snapshotRoot, 'snapshot.sha256'), `${checksumDirectory(snapDir)}\n`);
+          snapshots.set(slot, {
+            template,
+            snapshotDir: snapDir,
+            imageDir: sharedImage,
+            dataDir,
+            connection: instance.connection,
+            admin: instance.admin,
+            masterKey,
+            env: instanceEnv,
+          });
+        }
+        if (group) seenGroups.add(group);
+      } else {
+        const snap = snapshots.get(slot);
+        dataDir = path.join(snapshotRoot, `case-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+        await restoreSlot({
+          slot,
+          template: snap.template,
+          snapshotDir: snap.snapshotDir,
+          dataDir,
+          imageDir: snap.imageDir,
+        });
+        imageDir = path.join(dataDir, 'image');
+        email = snap.admin.email;
+        password = snap.admin.password;
+        masterKey = snap.masterKey;
+        instanceEnv = {
+          ...snap.env,
+          [envName('DATA_DIR')]: dataDir,
+        };
+      }
       const listFile = path.join(dataDir, 'plugins.json');
       const listed = JSON.parse(fs.readFileSync(listFile, 'utf8'));
       const known = new Set();
       const env = {
-        ...instance.env,
+        ...instanceEnv,
         [envName('ADMIN_EMAIL')]: email,
         [envName('ADMIN_PASSWORD')]: password,
-        [envName('MASTER_KEY')]: instance.masterKey,
+        [envName('MASTER_KEY')]: masterKey,
         [envName('HOST')]: '127.0.0.1',
         [envName('JOBS')]: 'inline',
         [envName('CACHE_POLL_MS')]: '1000',
+        [envName('DATA_DIR')]: dataDir,
       };
       // createKernel takes port: 0; the config schema rejects PORT=0 in the environment.
       delete env[envName('PORT')];
@@ -344,8 +438,36 @@ export function createPgKernelAdapter() {
           try {
             await closeTimer.time('close', async () => {
               await kernel?.shutdown('done');
-              // Let pool sockets settle before DROP DATABASE WITH FORCE (avoids 57P01 races).
-              await new Promise((resolve) => setTimeout(resolve, 150));
+              // Wait for pools to release the slot database before cleanup hooks drop it.
+              await waitFor(
+                async () => {
+                  try {
+                    const { openSlot } = await import('../database/pg-slot.mjs');
+                    const handle = await openSlot();
+                    try {
+                      const found = await handle.call('query', {
+                        connection: {
+                          runtime_url: process.env.PG_TEST_URL,
+                          owner_url: process.env.PG_TEST_URL,
+                          pooled: false,
+                          tls_mode: 'plain-local',
+                          local: true,
+                        },
+                        role: 'owner',
+                        sql: `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = ? AND pid <> pg_backend_pid()`,
+                        params: [slot],
+                        mode: 'one',
+                      });
+                      return Number(found.rows?.[0]?.n ?? 0) === 0;
+                    } finally {
+                      await handle.close().catch(() => {});
+                    }
+                  } catch {
+                    return true;
+                  }
+                },
+                { timeout: 5000, interval: 10, description: `pools ended on ${slot}` },
+              ).catch(() => undefined);
               for (const fn of [...hooks].reverse()) {
                 try {
                   await fn();
@@ -353,7 +475,6 @@ export function createPgKernelAdapter() {
                   /* cleanup best-effort */
                 }
               }
-              await new Promise((resolve) => setTimeout(resolve, 200));
             });
           } catch {
             /* shutdown best-effort */

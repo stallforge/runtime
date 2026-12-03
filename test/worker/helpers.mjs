@@ -47,7 +47,7 @@ export function installExtraPlugin(imageDir, dataDir, plugin) {
   return written;
 }
 
-export async function makeCommerceInstance(t, { plugins = [] } = {}) {
+export async function makeCommerceInstance(t, { plugins = [], databaseName, keepDatabase = false } = {}) {
   const timer = createPhaseTimer();
   const h = await timer.time('boot1', () => bootWithDatabase(t, { dbEnabled: false }));
   for (const plugin of plugins) installExtraPlugin(h.imageDir, h.dir, plugin);
@@ -55,7 +55,7 @@ export async function makeCommerceInstance(t, { plugins = [] } = {}) {
   await timer.time('activate', async () => {
     assertOk(await h.call('POST', '/api/plugins/database-postgres/activate', { token: admin.token }));
   });
-  const target = await freshTarget(t);
+  const target = await freshTarget(t, databaseName ? { name: databaseName, keep: keepDatabase } : {});
   const body = {
     owner_url: target.connection.owner_url,
     runtime_url: target.connection.runtime_url,
@@ -86,6 +86,7 @@ export async function makeCommerceInstance(t, { plugins = [] } = {}) {
     await h.stop();
     return dest;
   });
+  if (keepDatabase) await target.releaseHandle?.().catch(() => {});
   timer.flush();
   return {
     dataDir: h.dir,

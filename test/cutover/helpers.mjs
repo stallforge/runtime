@@ -277,12 +277,22 @@ function encodeCell(col, value) {
  * Opens a scratch PostgreSQL database and returns an openTarget factory for the cutover engine.
  * @param {import('node:test').TestContext} t
  */
-export async function freshTarget(t) {
+export async function freshTarget(t, { name, keep = false } = {}) {
   if (!pgAvailable.ok) throw new Error(pgAvailable.reason);
 
   const slot = await openSlot();
   // Cutover exercises migration itself: always start from an empty, unmigrated database.
-  const database = await scratchDatabase(slot);
+  // Optional fixed `name` is for conformance snapshot templates and slot databases.
+  // `keep: true` skips the drop cleanup so a template database can outlive the first case.
+  if (name) {
+    const cleaner = await openSlot();
+    try {
+      await dropDatabase(cleaner, name);
+    } finally {
+      await cleaner.close().catch(() => {});
+    }
+  }
+  const database = await scratchDatabase(slot, name ? { name } : {});
   const admin = {
     runtime_url: adminUrl(),
     owner_url: adminUrl(),
@@ -368,7 +378,14 @@ export async function freshTarget(t) {
       await cleaner.close().catch(() => {});
     }
   };
-  registerTestCleanup(t, cleanup);
+  if (keep) {
+    // Close the bootstrap slot handle so the database can be used as a TEMPLATE; do not drop it.
+    registerTestCleanup(t, async () => {
+      await slot.close().catch(() => {});
+    });
+  } else {
+    registerTestCleanup(t, cleanup);
+  }
 
   async function openTarget(descriptor = connection, _plugin = PLUGIN) {
     const bound = descriptor ?? connection;
@@ -492,7 +509,17 @@ export async function freshTarget(t) {
     };
   }
 
-  return { connection, openTarget, plugin: PLUGIN, runtimeRole, runtimePassword, cleanup };
+  return {
+    connection,
+    openTarget,
+    plugin: PLUGIN,
+    runtimeRole,
+    runtimePassword,
+    cleanup,
+    releaseHandle: async () => {
+      await slot.close().catch(() => {});
+    },
+  };
 }
 
 export async function openSeededCutover(t, { audit = 2_000 } = {}) {
