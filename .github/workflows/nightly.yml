@@ -298,3 +298,110 @@ jobs:
         run: |
           npm run check:n1
           node tools/check-n1.mjs run
+
+  # Legs moved out of the push workflow: PostgreSQL 16 and Node 24 on PostgreSQL 18.
+  postgres-16:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: runtime
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --shm-size=512mb
+          --tmpfs /var/lib/postgresql
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.13.0"
+      - uses: ./runtime/.github/actions/pg-test-settings
+      - uses: ./runtime/.github/actions/siblings
+        with:
+          names: contracts plugin-sdk cli database-postgres
+          token: ${{ secrets.CROSS_REPO_READ_TOKEN || github.token }}
+          node-version: "26.13.0"
+      - run: npm ci --ignore-scripts
+        timeout-minutes: 3
+      - name: Full postgres suite on 16
+        timeout-minutes: 25
+        env:
+          PG_TEST_URL: postgres://postgres@127.0.0.1:5432/postgres
+          PG_PLUGIN_BUNDLE: ${{ github.workspace }}/database-postgres/dist/database-postgres-0.1.0/index.mjs
+          PG_REQUIRED: "1"
+        run: npm run test:pg
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-postgres-16
+          path: runtime/test-results/
+          retention-days: 7
+          if-no-files-found: warn
+
+  postgres-node24:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: runtime
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --shm-size=512mb
+          --tmpfs /var/lib/postgresql
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.15.0"
+      - uses: ./runtime/.github/actions/pg-test-settings
+      - uses: ./runtime/.github/actions/siblings
+        with:
+          names: contracts plugin-sdk cli database-postgres
+          token: ${{ secrets.CROSS_REPO_READ_TOKEN || github.token }}
+          node-version: "24.15.0"
+      - run: npm ci --ignore-scripts
+        timeout-minutes: 3
+      - name: Full postgres suite on Node 24
+        timeout-minutes: 25
+        env:
+          PG_TEST_URL: postgres://postgres@127.0.0.1:5432/postgres
+          PG_PLUGIN_BUNDLE: ${{ github.workspace }}/database-postgres/dist/database-postgres-0.1.0/index.mjs
+          PG_REQUIRED: "1"
+        run: npm run test:pg
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-postgres-node24
+          path: runtime/test-results/
+          retention-days: 7
+          if-no-files-found: warn

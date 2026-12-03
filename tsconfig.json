@@ -12,6 +12,7 @@
     "allowJs": true,
     "checkJs": true,
     "resolveJsonModule": true,
+    "preserveSymlinks": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "paths": {

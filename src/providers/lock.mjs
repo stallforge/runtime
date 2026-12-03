@@ -27,8 +27,13 @@ export function createLeaseLocks({ store, clock = () => new Date(), scope = () =
   };
   const resolve = (input) => normalizeScope(input?.scope ?? scope());
   return {
-    async acquire({ name, owner, ttl_seconds: ttl, scope: inputScope } = {}) {
-      checkTtl(ttl);
+    /**
+     * @param {{ name?: string, owner?: string, ttl_seconds?: number, scope?: object }} [input]
+     */
+    async acquire(input = {}) {
+      const { name, owner, ttl_seconds: ttlSeconds, scope: inputScope } = input;
+      checkTtl(ttlSeconds);
+      const ttl = /** @type {number} */ (ttlSeconds);
       const scoped = resolve({ scope: inputScope });
       const at = clock();
       const until = nowIso(new Date(at.getTime() + ttl * 1000));
@@ -56,7 +61,11 @@ export function createLeaseLocks({ store, clock = () => new Date(), scope = () =
         throw error;
       }
     },
-    async release({ name, token, scope: inputScope } = {}) {
+    /**
+     * @param {{ name?: string, token?: string, scope?: object }} [input]
+     */
+    async release(input = {}) {
+      const { name, token, scope: inputScope } = input;
       const scoped = resolve({ scope: inputScope });
       const done = await store.run(
         'DELETE FROM lock_leases WHERE tenant_id = ? AND store_id = ? AND name = ? AND token = ?',
@@ -64,8 +73,13 @@ export function createLeaseLocks({ store, clock = () => new Date(), scope = () =
       );
       return { released: done.changes === 1 };
     },
-    async extend({ name, token, ttl_seconds: ttl, scope: inputScope } = {}) {
-      checkTtl(ttl);
+    /**
+     * @param {{ name?: string, token?: string, ttl_seconds?: number, scope?: object }} [input]
+     */
+    async extend(input = {}) {
+      const { name, token, ttl_seconds: ttlSeconds, scope: inputScope } = input;
+      checkTtl(ttlSeconds);
+      const ttl = /** @type {number} */ (ttlSeconds);
       const scoped = resolve({ scope: inputScope });
       const at = clock();
       const done = await store.run(

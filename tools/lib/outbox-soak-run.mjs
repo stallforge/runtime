@@ -2,7 +2,7 @@ import { prepareProviderStore } from '../../src/database/prepare.mjs';
 import { createOutbox } from '../../src/outbox/outbox.mjs';
 import { createRelay } from '../../src/outbox/relay.mjs';
 import { openSlot, scratchDatabase } from '../../test/database/pg-slot.mjs';
-import { analyze } from './outbox-analyze.mjs';
+import { analyze, verdict } from './outbox-analyze.mjs';
 
 /** Keep ticking until `stop` is set; yield briefly when a tick claims nothing. */
 async function pump(relay, stop) {
@@ -12,6 +12,14 @@ async function pump(relay, stop) {
   }
 }
 
+/**
+ * @param {{
+ *   seconds: number,
+ *   writers: number,
+ *   scopes: number,
+ *   drainMs?: number,
+ * }} opts
+ */
 export async function runSoak({ seconds, writers, scopes, drainMs = undefined }) {
   const slot = await openSlot();
   const database = await scratchDatabase(slot);
@@ -20,7 +28,9 @@ export async function runSoak({ seconds, writers, scopes, drainMs = undefined })
     connection: database.connection,
   });
   const outbox = createOutbox({ store });
+  /** @type {{ entity: string, version: number, at: number }[]} */
   const deliveries = [];
+  /** @type {number[]} */
   const lags = [];
   const events = {
     deliver: async (envelope) => {
@@ -38,8 +48,6 @@ export async function runSoak({ seconds, writers, scopes, drainMs = undefined })
     tenant: `tenant-${i}`,
     store: `store-${i}`,
   }));
-  // Two relays (matches the store's open-transaction budget) with a larger claim batch.
-  // Continuous pumps replace setInterval so a slow tick cannot drop the next one.
   const relays = [1, 2].map((n) =>
     createRelay({
       store,
@@ -62,6 +70,17 @@ export async function runSoak({ seconds, writers, scopes, drainMs = undefined })
 
   // Bound the backlog so relays can finish; still concurrent writers, no silent drops.
   const backlogCap = Math.max(500, writers * 200);
+  /** Shared sampler so writers do not hammer counts three times per batch. */
+  let pendingSample = 0;
+  let max_backlog_seen = 0;
+  const samplerStop = { done: false };
+  const sampler = (async () => {
+    while (!samplerStop.done) {
+      pendingSample = await pendingTotal();
+      if (pendingSample > max_backlog_seen) max_backlog_seen = pendingSample;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  })();
 
   let committed = 0;
   const started = Date.now();
@@ -71,7 +90,7 @@ export async function runSoak({ seconds, writers, scopes, drainMs = undefined })
       (async () => {
         let entity = 0;
         while (Date.now() - started < seconds * 1000) {
-          while ((await pendingTotal()) > backlogCap) {
+          while (pendingSample > backlogCap) {
             await new Promise((resolve) => setTimeout(resolve, 25));
             if (Date.now() - started >= seconds * 1000) return;
           }
@@ -94,51 +113,104 @@ export async function runSoak({ seconds, writers, scopes, drainMs = undefined })
     );
   }
   await Promise.all(jobs);
+  samplerStop.done = true;
+  await sampler;
 
   // Drain until empty. Cap scales with write duration for any leftover backlog.
   const drainCap = drainMs ?? Math.max(120_000, seconds * 1_000);
+  const drainStarted = Date.now();
+  let drained = false;
   const drainUntil = Date.now() + drainCap;
   while (Date.now() < drainUntil) {
-    if ((await pendingTotal()) === 0) break;
+    const pending = await pendingTotal();
+    if (pending > max_backlog_seen) max_backlog_seen = pending;
+    if (pending === 0) {
+      drained = true;
+      break;
+    }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+  const drain_ms = Date.now() - drainStarted;
   stop.done = true;
   await Promise.all(pumps);
 
   const stats = analyze(deliveries);
   lags.sort((a, b) => a - b);
   const p95_lag_ms = lags.length === 0 ? 0 : lags[Math.min(lags.length - 1, Math.floor(lags.length * 0.95))];
+
+  let pending = 0;
   let dead = 0;
-  for (const scope of scopeList) dead += (await outbox.counts(scope)).dead;
-  const skipped = Math.max(0, committed - deliveries.length, stats.skipped);
+  let done = 0;
+  for (const scope of scopeList) {
+    const c = await outbox.counts(scope);
+    pending += c.pending;
+    dead += c.dead;
+    done += c.done;
+  }
+
+  const gate = verdict({
+    committed,
+    delivered: stats.delivered,
+    pending,
+    dead,
+    order_violations: stats.order_violations,
+    drained,
+  });
+
   await store.close();
   await slot.close();
   const cleaner = await openSlot();
   try {
-    await cleaner.call('query', {
-      connection: {
-        runtime_url: process.env.PG_TEST_URL,
-        owner_url: process.env.PG_TEST_URL,
-        pooled: false,
-        tls_mode: 'plain-local',
-      },
-      role: 'owner',
-      sql: `DROP DATABASE IF EXISTS "${database.name}" WITH (FORCE)`,
-      params: [],
-      mode: 'run',
-    });
+    // Unique scratch name already; prefer plain drop, forced only as last fallback.
+    try {
+      await cleaner.call('query', {
+        connection: {
+          runtime_url: process.env.PG_TEST_URL,
+          owner_url: process.env.PG_TEST_URL,
+          pooled: false,
+          tls_mode: 'plain-local',
+        },
+        role: 'owner',
+        sql: `DROP DATABASE IF EXISTS "${database.name}"`,
+        params: [],
+        mode: 'run',
+      });
+    } catch {
+      await cleaner.call('query', {
+        connection: {
+          runtime_url: process.env.PG_TEST_URL,
+          owner_url: process.env.PG_TEST_URL,
+          pooled: false,
+          tls_mode: 'plain-local',
+        },
+        role: 'owner',
+        sql: `DROP DATABASE IF EXISTS "${database.name}" WITH (FORCE)`,
+        params: [],
+        mode: 'run',
+      });
+    }
   } finally {
     await cleaner.close();
   }
+
   return {
     seconds,
     writers,
     scopes,
     committed,
     delivered: stats.delivered,
-    skipped,
+    redelivered: stats.redelivered,
+    pending,
+    dead,
+    done,
+    lost: gate.lost,
     order_violations: stats.order_violations,
     p95_lag_ms,
-    dead,
+    drained,
+    drain_ms,
+    max_backlog_seen,
+    backlog_cap: backlogCap,
+    ok: gate.ok,
+    reasons: gate.reasons,
   };
 }

@@ -72,7 +72,12 @@ function listGroups() {
   return JSON.parse(listed.stdout);
 }
 
-function listFiles({ worker = false, files } = {}) {
+/**
+ * @param {{ worker?: boolean, files?: string[] }} [opts]
+ * @returns {string[]}
+ */
+function listFiles(opts = {}) {
+  const { worker = false, files } = opts;
   if (files?.length) return files;
   const groups = listGroups();
   if (worker) return groups.worker;

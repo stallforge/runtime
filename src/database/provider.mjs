@@ -52,19 +52,15 @@ function decode(mode, out) {
 
 /**
  * @param {{
- *   call: (handler: string, input: object, options?: { timeoutMs?: number }) => Promise<any>,
- *   connection: object | null,
+ *   call?: (handler: string, input: object, options?: { timeoutMs?: number }) => Promise<any>,
+ *   connection?: object | null,
  *   role?: 'runtime' | 'owner',
+ *   plugin?: string,
  *   onHookError?: (error: unknown) => void,
- * }} options
+ * }} [options]
  */
-export async function createProviderStore({
-  call,
-  connection,
-  role = 'runtime',
-  plugin = '_',
-  onHookError = () => {},
-} = {}) {
+export async function createProviderStore(options = {}) {
+  const { call, connection, role = 'runtime', plugin = '_', onHookError = () => {} } = options;
   if (typeof call !== 'function') throw new StoreError('store_misuse', 'a provider store needs call(handler, input)');
   if (connection === undefined) {
     throw new StoreError('store_misuse', 'a provider store needs a connection descriptor (or null when call binds it)');

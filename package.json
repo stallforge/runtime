@@ -42,7 +42,8 @@
     "test:pg:logged": "node tools/run-pg-tests-logged.mjs",
     "cleanup:test": "node tools/cleanup-test.mjs",
     "test:pg:timing": "node tools/pg-timing.mjs",
-    "test:pg:budget": "node tools/pg-timing.mjs --check"
+    "test:pg:budget": "node tools/pg-timing.mjs --check",
+    "siblings:check": "node tools/update-ci-sibling-shas.mjs --check"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",

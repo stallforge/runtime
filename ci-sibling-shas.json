@@ -1,0 +1,6 @@
+{
+  "contracts": "ddfd71408fe24cd0369304a5b038279cb0c489c0",
+  "plugin-sdk": "5fb1b84323d12e8488fe9e0a1eec6faa001d818b",
+  "cli": "da2c326eecca32d612e7766a4b5d91b628566d9b",
+  "database-postgres": "838e75a9f8f915f5962b4766a0dfcfe54e3d5a91"
+}

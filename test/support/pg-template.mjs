@@ -15,8 +15,11 @@ const adminConnection = () => ({
   local: true,
 });
 
-const templates = new Map(); // key -> Promise<{ name, external }>
-let rolePromise = null; // Promise<{ name, password } | null>
+/** @type {Map<string, Promise<{ name: string, external: boolean }>>} */
+const templates = new Map();
+/** @type {Promise<{ name: string, password: string } | null> | null} */
+let rolePromise = null;
+/** @type {Set<string>} */
 const ownTemplateNames = new Set();
 
 const withUser = (url, user, password) => {

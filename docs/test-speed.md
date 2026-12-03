@@ -213,3 +213,13 @@ Before values are the recorded per-group postgres ms from the prior speed work. 
 `npm run test:pg` wall time at most 10 minutes (goal 5), every file under its budget in `test/pg-budgets.json`, and the total test count equal to or higher than the Before total.
 
 Status now: conformance wall **78 671 ms** (under 6 min). Full `npm run test:pg` wall **227 s** (~3.8 min, under 10). Test count **168** (pass 167, fail 0; was 166). Skipped list empty on the conformance merge.
+
+## CI shape (local projection)
+
+- Date: 2026-12-04
+- Node: v26.13.0 · CPUs: 12
+- Push workflow: `verify` (Node 26 + 24) ∥ `plan` → `postgres` shards (`["1","serial"]` from timing) ∥ worker / crash / n1 / scope / 30 s soak / image → `ci-ok`
+- Projected critical path: verify (~lint+typecheck+sqlite) + longest shard + gate; local shard plan is one parallel shard plus serial (conformance groups + serial files)
+- 30 s soak (writers 4, scopes 2): committed 4794, delivered 4794, pending 0, lost 0, drained true, max_backlog_seen 879 (cap 800), wall ~34 s
+- Sibling pins: `ci-sibling-shas.json` (update with `node tools/update-ci-sibling-shas.mjs` after sibling pushes)
+- First green run: _open until the owner records the Actions link and wall minutes_
