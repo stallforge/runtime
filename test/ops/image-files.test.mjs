@@ -47,10 +47,7 @@ test('the compose file is plain: one service, read-only root, loopback port, gra
     '  pg_owner_password:',
     '  pg_runtime_password:',
   ]);
-  assert.equal(
-    (text.match(/^ {2}[a-z_]+:$/gm) ?? []).filter((item) => !allowedTop.has(item)).length,
-    0,
-  );
+  assert.equal((text.match(/^ {2}[a-z_]+:$/gm) ?? []).filter((item) => !allowedTop.has(item)).length, 0);
   for (const bad of ['privileged', 'network_mode', 'docker.sock', 'deploy:', 'swarm', 'kubernetes'])
     assert.ok(!text.includes(bad), bad);
   // The app and worker take settings from a mounted env file; the optional postgres profile
