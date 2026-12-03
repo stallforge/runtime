@@ -3,10 +3,10 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createKernelLoader } from '../../src/kernel/loader-adapter.mjs';
-import { freshTarget, skipPg } from '../cutover/helpers.mjs';
+import { freshTarget, registerTestCleanup, skipPg } from '../cutover/helpers.mjs';
 import { adminSession, boot, tempDir, variable } from '../kernel/helpers.mjs';
 
-export { adminSession, freshTarget, skipPg, tempDir, variable };
+export { adminSession, freshTarget, registerTestCleanup, skipPg, tempDir, variable };
 
 const BUNDLE = process.env.PG_PLUGIN_BUNDLE ?? '';
 

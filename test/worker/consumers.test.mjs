@@ -109,4 +109,12 @@ test('queue consumers deliver once, redeliver on throw, stop waits, and idle wit
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.equal(idle.size, 0);
   await idle.stop();
+
+  // Stop workers before the test ends so freshTarget's DROP DATABASE does not
+  // FORCE-terminate live pools (Connection terminated on rollback on slow CI).
+  await drop.stop();
+  a.worker.requestShutdown();
+  await a.worker.stop();
+  b.worker.requestShutdown();
+  await b.worker.stop();
 });

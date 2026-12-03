@@ -105,4 +105,8 @@ test('worker housekeeping removes old done outbox, expired idempotency and old j
   assert.equal(await count(`SELECT COUNT(*)::int AS n FROM event_outbox WHERE id = '${freshEvent}'`), 1);
   assert.equal(await count("SELECT COUNT(*)::int AS n FROM job_ticks WHERE job_key = 'fresh|job'"), 1);
   assert.equal(await count("SELECT COUNT(*)::int AS n FROM idempotency_keys WHERE idem_key = 'fresh'"), 1);
+
+  await slot.close().catch(() => undefined);
+  worker.requestShutdown();
+  await worker.stop();
 });

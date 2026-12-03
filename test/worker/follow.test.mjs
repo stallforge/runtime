@@ -131,6 +131,11 @@ test('worker reloads on plugin epoch change, finishes in-flight work, and restar
   ]);
   assert.deepEqual(outcome, { ok: true, restart: true });
 
+  // Stop remaining kernels before DROP DATABASE after-hooks (FIFO would otherwise
+  // FORCE-terminate pools still held by `other` / a lingering runWorker instance).
+  other.worker.requestShutdown();
+  await other.worker.stop();
+  await handle.shutdown().catch(() => undefined);
   await api.stop();
 });
 

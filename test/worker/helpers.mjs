@@ -9,11 +9,12 @@ import { createKernel } from '../../src/kernel/assemble.mjs';
 import { createKernelLoader } from '../../src/kernel/loader-adapter.mjs';
 import { createLogger } from '../../src/log/index.mjs';
 import { startWorkerInstance } from '../../src/worker/worker.mjs';
+import { registerTestCleanup } from '../cutover/helpers.mjs';
 import { boot } from '../kernel/helpers.mjs';
 import { pluginSource, writePlugin } from '../loader/helpers.mjs';
 import { adminSession, bootWithDatabase, freshTarget, skipPg, variable } from '../setup/helpers.mjs';
 
-export { adminSession, pluginSource, skipPg, variable, writePlugin };
+export { adminSession, pluginSource, registerTestCleanup, skipPg, variable, writePlugin };
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const MAIN = path.join(root, 'src/main.mjs');
@@ -166,7 +167,7 @@ export async function startTestWorker(t, instance, { jobs = 'worker', epochPollM
           }),
       }),
   });
-  t.after(async () => {
+  registerTestCleanup(t, async () => {
     try {
       worker.requestShutdown();
       await worker.stop();

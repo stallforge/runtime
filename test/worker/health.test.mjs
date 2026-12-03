@@ -35,4 +35,7 @@ test('worker health ready flips to 503 when backends die and recovers; live stay
   }, 10_000);
 
   assert.equal((await fetch(`http://127.0.0.1:${healthPort}/health/live`)).status, 200);
+
+  worker.requestShutdown();
+  await worker.stop();
 });

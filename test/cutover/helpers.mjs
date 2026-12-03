@@ -24,6 +24,30 @@ import { openSlot, pgAvailable, scratchDatabase, skipPg } from '../database/pg-s
 
 export { pgAvailable, skipPg };
 
+/**
+ * node:test runs `t.after` hooks in registration order (FIFO). Push cleanups here so
+ * they run LIFO: worker/pool stops registered later run before earlier DROP DATABASE.
+ * @param {import('node:test').TestContext} t
+ * @param {() => void | Promise<void>} fn
+ */
+export function registerTestCleanup(t, fn) {
+  if (!t.__stallforgeCleanups) {
+    t.__stallforgeCleanups = [];
+    t.after(async () => {
+      const stack = t.__stallforgeCleanups ?? [];
+      t.__stallforgeCleanups = null;
+      for (const cleanup of [...stack].reverse()) {
+        try {
+          await cleanup();
+        } catch {
+          /* best-effort — a failed stop must not skip DROP */
+        }
+      }
+    });
+  }
+  t.__stallforgeCleanups.push(fn);
+}
+
 const PLUGIN = 'database-postgres';
 const adminUrl = () => process.env.PG_TEST_URL ?? '';
 
@@ -343,7 +367,7 @@ export async function freshTarget(t) {
       await cleaner.close().catch(() => {});
     }
   };
-  t.after(cleanup);
+  registerTestCleanup(t, cleanup);
 
   async function openTarget(descriptor = connection, _plugin = PLUGIN) {
     const bound = descriptor ?? connection;
