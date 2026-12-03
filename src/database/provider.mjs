@@ -58,13 +58,22 @@ function decode(mode, out) {
  *   onHookError?: (error: unknown) => void,
  * }} options
  */
-export async function createProviderStore({ call, connection, role = 'runtime', onHookError = () => {} }) {
+export async function createProviderStore({
+  call,
+  connection,
+  role = 'runtime',
+  plugin = '_',
+  onHookError = () => {},
+} = {}) {
   if (typeof call !== 'function') throw new StoreError('store_misuse', 'a provider store needs call(handler, input)');
   if (connection === undefined) {
     throw new StoreError('store_misuse', 'a provider store needs a connection descriptor (or null when call binds it)');
   }
   if (role !== 'runtime' && role !== 'owner') throw new StoreError('store_misuse', 'role must be runtime or owner');
-  const bound = connection === null ? {} : { connection };
+  if (typeof plugin !== 'string' || plugin === '') {
+    throw new StoreError('store_misuse', 'plugin must be a non-empty string');
+  }
+  const bound = connection === null ? { plugin } : { connection, plugin };
   let closed = false;
   const open = new Set();
   const send = async (handler, input) => {
@@ -115,7 +124,10 @@ export async function createProviderStore({ call, connection, role = 'runtime', 
       (mode) =>
       async (sql, params = []) => {
         if (!state.live) throw new StoreError('store_closed', 'the transaction is finished');
-        return decode(mode, await send('tx_query', { tx: id, sql, params: encodeParams(params), mode }));
+        return decode(
+          mode,
+          await send('tx_query', { ...bound, role, tx: id, sql, params: encodeParams(params), mode }),
+        );
       };
     const tx = Object.freeze({
       inTransaction: true,
@@ -133,10 +145,10 @@ export async function createProviderStore({ call, connection, role = 'runtime', 
     let value;
     try {
       value = await context.run(state, () => fn(tx));
-      await send('commit', { tx: id });
+      await send('commit', { ...bound, role, tx: id });
     } catch (error) {
       state.live = false;
-      await send('rollback', { tx: id }).catch(() => undefined);
+      await send('rollback', { ...bound, role, tx: id }).catch(() => undefined);
       open.delete(id);
       throw error;
     }
@@ -176,7 +188,7 @@ export async function createProviderStore({ call, connection, role = 'runtime', 
     async close() {
       if (closed) return;
       closed = true;
-      await Promise.allSettled([...open].map((id) => send('rollback', { tx: id })));
+      await Promise.allSettled([...open].map((id) => send('rollback', { ...bound, role, tx: id })));
       open.clear();
       try {
         await send('close', {});

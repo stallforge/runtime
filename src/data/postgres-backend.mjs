@@ -52,18 +52,19 @@ export function createPostgresDataBackend({ call, ownerCall = call, rowLevelSecu
       const slot = toSlotScope(scope);
       const name = physicalTableName(plugin, table);
       return guard(async () => {
-        const { tx } = await call('begin', { scope: slot });
+        const { tx } = await call('begin', { scope: slot, plugin });
         try {
           const { rows } = await call('tx_query', {
             tx,
+            plugin,
             sql: `SELECT COUNT(*) AS n FROM "${name}" WHERE tenant_id = ? AND store_id = ?`,
             params: [slot.tenant_id, slot.store_id],
             mode: 'one',
           });
-          await call('commit', { tx });
+          await call('commit', { tx, plugin });
           return Number(rows[0]?.n ?? 0);
         } catch (error) {
-          await call('rollback', { tx }).catch(() => undefined);
+          await call('rollback', { tx, plugin }).catch(() => undefined);
           throw error;
         }
       });
