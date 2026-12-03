@@ -1,4 +1,6 @@
 // Background work for the kernel: relay, cache poller and housekeeping timers.
+import { WorkerRefusal } from '../worker/preconditions.mjs';
+
 export function jobsMode(config) {
   return config.jobs ?? 'inline';
 }
@@ -13,11 +15,21 @@ export function jobsMode(config) {
  * }} options
  */
 export function createBackground({ services, store, config, gate, logger = null }) {
+  if (jobsMode(config) === 'worker' && config.cachePollMs === 0) {
+    throw new WorkerRefusal('the worker needs shared cache invalidation polling; set the cache poll interval above 0');
+  }
+
   let started = false;
   let forced = false;
   /** @type {ReturnType<typeof setInterval>[]} */
   const timers = [];
   let inFlight = Promise.resolve();
+  /** @type {number | null} */
+  let lastTickAt = null;
+  /** @type {unknown} */
+  let lastError = null;
+  /** @type {any} */
+  let consumers = null;
 
   function enabled() {
     const mode = jobsMode(config);
@@ -35,7 +47,10 @@ export function createBackground({ services, store, config, gate, logger = null 
     const work = async () => {
       try {
         await services.relay.tick?.();
+        lastTickAt = Date.now();
+        lastError = null;
       } catch (error) {
+        lastError = error;
         logger?.warn?.('background_relay_failed', { error });
       }
       for (const [name, fn] of Object.entries(services.housekeeping ?? {})) {
@@ -57,6 +72,7 @@ export function createBackground({ services, store, config, gate, logger = null 
     started = true;
     services.relay.start?.();
     if (store.kind === 'postgres') services.sharedCache.start?.();
+    consumers?.start?.();
     const timer = setInterval(() => {
       tick().catch(() => undefined);
     }, config.backgroundMs ?? 1000);
@@ -69,10 +85,24 @@ export function createBackground({ services, store, config, gate, logger = null 
     timers.length = 0;
     started = false;
     forced = false;
+    await consumers?.stop?.();
     await services.relay.stop?.();
     await services.sharedCache.stop?.();
     await inFlight;
   }
 
-  return { start, stop, enabled, forced: () => forced, allowRun };
+  return {
+    start,
+    stop,
+    enabled,
+    forced: () => forced,
+    allowRun,
+    status: () => ({ running: started, forced, lastTickAt, lastError }),
+    get consumers() {
+      return consumers;
+    },
+    setConsumers(next) {
+      consumers = next;
+    },
+  };
 }
