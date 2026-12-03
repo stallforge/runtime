@@ -85,6 +85,137 @@ test('recovery rolls back a migrating cutover and finishes deferred cleanup', { 
   );
 });
 
+test('readMarker rethrows permission errors and returns null for a missing ledger', { skip: skipPg }, async (t) => {
+  const targetEnv = await freshTarget(t);
+  const owner = await targetEnv.openTarget(targetEnv.connection);
+  t.after(() => owner.close().catch(() => {}));
+
+  assert.equal(await readMarker(owner.ownerCall), null);
+
+  const denied = async (handler, input) => {
+    if (handler === 'query' && typeof input?.sql === 'string' && /FROM cutover_ledger/i.test(input.sql)) {
+      const error = /** @type {Error & { code?: string }} */ (new Error('permission denied for table cutover_ledger'));
+      error.code = '42501';
+      throw error;
+    }
+    return owner.ownerCall(handler, input);
+  };
+  await assert.rejects(() => readMarker(denied), (error) => error?.code === '42501');
+
+  await bootstrapMarker(owner.ownerCall, { migrationId: 'm-read' });
+  const present = await readMarker(owner.ownerCall, { migrationId: 'm-read' });
+  assert.equal(present?.migrationId, 'm-read');
+  assert.equal(present?.state, 'preparing');
+});
+
+test('marker read failure during recovery keeps the anchor and retries later', { skip: skipPg }, async (t) => {
+  const { anchor, keyring } = await openSeededCutover(t, { audit: 5 });
+  const targetEnv = await freshTarget(t);
+  const live = await targetEnv.openTarget(targetEnv.connection);
+  t.after(() => live.close().catch(() => {}));
+  const migrationId = 'mig-unread';
+  await bootstrapMarker(live.ownerCall, { migrationId });
+
+  await anchor.transaction(async (tx) => {
+    const now = await readBootRecord(tx);
+    await flipBootRecord(tx, { expectedGeneration: now.generation, state: 'migrating', migrationId });
+    await putCandidate(tx, {
+      plugin: targetEnv.plugin,
+      sealed: sealConnection({ keyring, descriptor: targetEnv.connection }),
+      migrationId,
+    });
+    const mid = await readBootRecord(tx);
+    await flipBootRecord(tx, {
+      expectedGeneration: mid.generation,
+      state: 'active',
+      provider: 'postgres',
+      connectionRef: 'boot_connection:active',
+      migrationId,
+    });
+    await promoteCandidate(tx, { migrationId });
+  });
+  const afterFlip = await readBootRecord(anchor);
+  await markPending(live.ownerCall, {
+    migrationId,
+    generation: afterFlip.generation,
+    checksum: 'sha256:abc',
+  });
+  await live.close().catch(() => {});
+
+  const warnings = [];
+  const first = await recoverCutover({
+    anchor,
+    keyring,
+    openTarget: async (connection, plugin) => {
+      const opened = await targetEnv.openTarget(connection, plugin);
+      const orig = opened.ownerCall.bind(opened);
+      opened.ownerCall = async (handler, input) => {
+        if (handler === 'query' && typeof input?.sql === 'string' && /FROM cutover_ledger/i.test(input.sql)) {
+          const error = /** @type {Error & { code?: string }} */ (new Error('permission denied'));
+          error.code = '42501';
+          throw error;
+        }
+        return orig(handler, input);
+      };
+      return opened;
+    },
+    logger: { warn: (code, details) => warnings.push({ code, details }) },
+  });
+  assert.equal(first.action, 'unknown');
+  assert.equal(first.authoritative, 'postgres');
+  assert.equal(anchor.isRetired(), false);
+  assert.ok(warnings.some((entry) => entry.code === 'cutover_marker_unreadable'));
+
+  const second = await recoverCutover({
+    anchor,
+    keyring,
+    openTarget: targetEnv.openTarget,
+  });
+  assert.equal(second.action, 'rolled_forward');
+  assert.equal(anchor.isRetired(), true);
+});
+
+test('sqlite recovery does not drop a foreign table left on a candidate target', { skip: skipPg }, async (t) => {
+  const { anchor, keyring } = await openSeededCutover(t, { audit: 5 });
+  const targetEnv = await freshTarget(t);
+  const opened = await targetEnv.openTarget(targetEnv.connection);
+  t.after(() => opened.close().catch(() => {}));
+  const migrationId = 'mig-foreign-keep';
+  await bootstrapMarker(opened.ownerCall, { migrationId });
+  await opened.migrate({ coreOnly: true });
+  await opened.ownerCall('query', {
+    role: 'owner',
+    sql: `CREATE TABLE foreign_keep (id TEXT PRIMARY KEY)`,
+    params: [],
+    mode: 'run',
+  });
+  await opened.ownerCall('query', {
+    role: 'owner',
+    sql: `INSERT INTO foreign_keep (id) VALUES ('keep-2')`,
+    params: [],
+    mode: 'run',
+  });
+
+  await anchor.transaction(async (tx) => {
+    const now = await readBootRecord(tx);
+    await flipBootRecord(tx, { expectedGeneration: now.generation, state: 'migrating', migrationId });
+    await putCandidate(tx, {
+      plugin: targetEnv.plugin,
+      sealed: sealConnection({ keyring, descriptor: targetEnv.connection }),
+      migrationId,
+    });
+  });
+
+  const result = await recoverCutover({
+    anchor,
+    keyring,
+    openTarget: targetEnv.openTarget,
+  });
+  assert.equal(result.action, 'rolled_back');
+  const kept = await opened.ownerStore.get(`SELECT id FROM foreign_keep WHERE id = 'keep-2'`);
+  assert.equal(kept?.id, 'keep-2');
+});
+
 test('postgres active with unreachable target throws target_unavailable', { skip: skipPg }, async (t) => {
   const { anchor, keyring } = await openSeededCutover(t, { audit: 2 });
   await anchor.transaction(async (tx) => {

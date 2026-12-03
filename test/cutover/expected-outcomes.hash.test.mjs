@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import test from 'node:test';
 
-const EXPECTED = '0cc169e3b9e66d4477cc65976d05a86e94a93aa474411590e8bf6a2dc7375bf8';
+const EXPECTED = 'a95646910af7cd6ff02f77ed56066524fcc91de8739c0f4aa6b66dc8a05d4fef';
 
 test('crash outcomes file is unchanged', () => {
   const body = fs.readFileSync(new URL('./expected-outcomes.md', import.meta.url));

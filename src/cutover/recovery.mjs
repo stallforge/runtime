@@ -56,7 +56,12 @@ export async function recoverCutover({ anchor, keyring, openTarget, logger = nul
     const row = await readConnection(anchor, 'active');
     if (row === null) throw new CutoverError('target_unavailable', 'the active database cannot be reached');
     const action = await withTarget(row, async (t) => {
-      const marker = await readMarker(t.ownerCall, record.migrationId ?? undefined);
+      let marker;
+      try {
+        marker = await readMarker(t.ownerCall, record.migrationId ?? undefined);
+      } catch {
+        return 'unknown';
+      }
       if (marker?.state !== 'pending') return 'none';
       if (Number(marker.generation) !== record.generation) {
         throw new CutoverError('generation_mismatch', 'the marker and the boot record disagree');
@@ -68,6 +73,10 @@ export async function recoverCutover({ anchor, keyring, openTarget, logger = nul
         ? error
         : new CutoverError('target_unavailable', 'the active database cannot be reached');
     });
+    if (action === 'unknown') {
+      logger?.warn?.('cutover_marker_unreadable', {});
+      return { action: 'unknown', authoritative: 'postgres' };
+    }
     anchor.retire();
     return { action, authoritative: 'postgres' };
   }

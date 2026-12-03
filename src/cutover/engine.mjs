@@ -4,7 +4,14 @@ import { flipBootRecord, readBootRecord } from '../store/boot-record.mjs';
 import { combineDigests } from './checksum.mjs';
 import { copyTable, planTables, resetSequences, sourceDigest } from './copy.mjs';
 import { CutoverError } from './errors.mjs';
-import { bootstrapMarker, dropTarget, markPending, promoteMarker } from './marker.mjs';
+import {
+  assertTargetEmpty,
+  bootstrapMarker,
+  dropTarget,
+  markPending,
+  promoteMarker,
+  recordCreatedObjects,
+} from './marker.mjs';
 
 export { CutoverError };
 
@@ -71,8 +78,23 @@ export function createCutover({
     /** @type {any} */
     let migrating = null;
     let flipped = false;
+    /** @type {number | null} */
+    let flippedGeneration = null;
+    /** @type {string | null} */
+    let flippedChecksum = null;
+    /** @type {any} */
+    let plan = null;
     await note('database.cutover.started', { migration_id: migrationId, dry_run: dryRun });
+    const rollForward = async () => {
+      if (target !== null) {
+        await promoteMarker(target.ownerCall, { migrationId }).catch((error) => {
+          if (error?.code !== 'precondition') throw error;
+        });
+      }
+      anchor.retire();
+    };
     const rollback = async () => {
+      if (flipped) return rollForward();
       if (target !== null) {
         await dropTarget(target.ownerCall, {
           migrationId,
@@ -92,7 +114,7 @@ export function createCutover({
       if (record?.provider !== 'sqlite' || record.state !== 'active') {
         throw new CutoverError('not_ready', 'the system store is not an active SQLite store');
       }
-      const plan = await planTables(anchor);
+      plan = await planTables(anchor);
       status = {
         ...status,
         tables: plan.tables.map((t) => ({ name: t.name, rows: t.rows, copied: 0 })),
@@ -106,10 +128,20 @@ export function createCutover({
       );
       target = await openTarget(connection, plugin);
       step('prepare');
+      try {
+        await assertTargetEmpty(target.ownerCall);
+      } catch (error) {
+        const doomed = target;
+        target = null;
+        await doomed?.close?.().catch(() => {});
+        throw error;
+      }
       await bootstrapMarker(target.ownerCall, { migrationId });
       await target.migrate({ coreOnly: true });
+      await recordCreatedObjects(target.ownerCall, { migrationId });
       await onPoint('schema_partial');
       await target.migrate({});
+      await recordCreatedObjects(target.ownerCall, { migrationId });
       release = gate.hold('cutover');
       if (!dryRun) {
         migrating = await anchor.transaction((/** @type {any} */ tx) =>
@@ -173,7 +205,11 @@ export function createCutover({
         await promoteCandidate(tx, { migrationId });
         await onPoint('swap_started');
       });
+      // Flip is committed only after the transaction returns; set the flag here so
+      // a commit failure never triggers roll-forward against an unflipped boot record.
       flipped = true;
+      flippedGeneration = generation;
+      flippedChecksum = checksum;
       await onPoint('flipped');
       await promoteMarker(target.ownerCall, { migrationId });
       anchor.retire();
@@ -205,6 +241,35 @@ export function createCutover({
           dry_run: true,
           migration_id: migrationId,
           tables: status.tables.map(({ name, rows }) => ({ name, rows })),
+          ms: Date.now() - started,
+        };
+      }
+      if (flipped) {
+        let rollFailed = null;
+        try {
+          await rollForward();
+        } catch (rollError) {
+          rollFailed = rollError;
+          logger?.error?.('cutover_roll_forward_failed', { error: rollError });
+        }
+        if (rollFailed) {
+          const failure = new CutoverError(
+            'activation_failed',
+            String(/** @type {any} */ (rollFailed)?.message ?? rollFailed),
+          );
+          status = { ...status, state: 'failed', error: { code: failure.code, message: failure.message } };
+          throw failure;
+        }
+        status = { ...status, state: 'done', step: 'done' };
+        return {
+          ok: true,
+          dry_run: false,
+          migration_id: migrationId,
+          generation: flippedGeneration,
+          source_checksum: flippedChecksum,
+          tables: (plan?.tables ?? []).map(({ name, rows }) => ({ name, rows })),
+          activated: false,
+          restart_required: true,
           ms: Date.now() - started,
         };
       }

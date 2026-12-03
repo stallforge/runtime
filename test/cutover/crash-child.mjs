@@ -227,6 +227,14 @@ const cutover = createCutover({
       if (name === 'rollback_table_dropped') await new Promise(() => {});
       return;
     }
+    if (point === 'flipped_failure') {
+      if (name === 'flipped') {
+        send({ type: 'point', name: 'flipped_failure', info: null });
+        // Exit hard so the in-process catch cannot roll forward; parent recovery must.
+        process.exit(2);
+      }
+      return;
+    }
     if (name !== point) return;
     if (point === 'copy_chunk') {
       if (info?.table !== 'audit_log') return;
@@ -239,11 +247,42 @@ const cutover = createCutover({
 
 send({ type: 'ready' });
 try {
+  if (point === 'foreign_table') {
+    const prep = await openTarget(connection);
+    await prep.ownerCall('query', {
+      role: 'owner',
+      sql: `CREATE TABLE foreign_keep (id TEXT PRIMARY KEY)`,
+      params: [],
+      mode: 'run',
+    });
+    await prep.close().catch(() => {});
+    send({ type: 'point', name: 'foreign_table', info: null });
+  }
+  if (point === 'marker_read_error') {
+    // Reach a postgres/active + pending marker state, then exit for parent recovery.
+    const result = await cutover.run({ connection, plugin });
+    send({ type: 'point', name: 'marker_read_error', info: { migration_id: result.migration_id } });
+    // Force the marker back to pending so recovery has work to do, then exit.
+    const live = await openTarget(connection);
+    await live.ownerCall('query', {
+      role: 'owner',
+      sql: `UPDATE cutover_ledger SET state = 'pending' WHERE migration_id = ?`,
+      params: [result.migration_id],
+      mode: 'run',
+    });
+    await live.close().catch(() => {});
+    send({ type: 'ready_for_recovery' });
+    process.exit(0);
+  }
   await cutover.run({ connection, plugin });
   send({ type: 'done' });
   process.exit(0);
 } catch (error) {
   send({ type: 'error', message: String(error?.message ?? error), code: error?.code ?? null });
   if (point === 'rollback_table_dropped') await new Promise(() => {});
+  if (point === 'flipped_failure' || point === 'foreign_table') {
+    send({ type: 'ready_for_recovery' });
+    process.exit(1);
+  }
   process.exit(1);
 }

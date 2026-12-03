@@ -1,4 +1,6 @@
 // Cutover marker tables on the PostgreSQL target (owner role).
+import { CutoverError } from './errors.mjs';
+
 const LEDGER = `CREATE TABLE IF NOT EXISTS cutover_ledger (
   migration_id TEXT PRIMARY KEY,
   state TEXT NOT NULL,
@@ -14,8 +16,91 @@ const GENERATION = `CREATE TABLE IF NOT EXISTS system_generation (
   migration_id TEXT NOT NULL,
   updated_at TEXT NOT NULL
 )`;
+const CREATED = `CREATE TABLE IF NOT EXISTS cutover_created (
+  migration_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  PRIMARY KEY (migration_id, kind, name),
+  CHECK (kind IN ('table', 'function'))
+)`;
+
+const LEDGER_TABLES = new Set(['cutover_ledger', 'system_generation', 'cutover_created']);
+
+const FOREIGN_TABLES = `SELECT table_name AS name FROM information_schema.tables
+  WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
+    AND table_name NOT IN ('cutover_ledger', 'system_generation', 'cutover_created')
+  ORDER BY table_name`;
+const FOREIGN_FUNCTIONS = `SELECT p.oid::regprocedure::text AS name FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = current_schema() AND p.prokind = 'f'
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+  ORDER BY 1`;
 
 const now = () => new Date().toISOString();
+
+/** Reject names that cannot be safely quoted as PostgreSQL identifiers. */
+export function quoteIdent(name) {
+  if (typeof name !== 'string' || name.length === 0 || /["\u0000]/.test(name)) {
+    throw new CutoverError('bad_ident', 'an identifier cannot be quoted safely', { name });
+  }
+  return `"${name}"`;
+}
+
+function missingLedger(error) {
+  if (error?.code === '42P01') return true;
+  if (error?.code === 'bad_input' && error?.details?.reason === 'unknown_table') return true;
+  if (error?.details?.sqlstate === '42P01') return true;
+  if (/relation .* does not exist/i.test(String(error?.message ?? ''))) return true;
+  if (/a table does not exist/i.test(String(error?.message ?? ''))) return true;
+  return false;
+}
+
+export async function assertTargetEmpty(ownerCall) {
+  const tables = await ownerCall('query', { role: 'owner', sql: FOREIGN_TABLES, params: [], mode: 'all' });
+  const functions = await ownerCall('query', {
+    role: 'owner',
+    sql: FOREIGN_FUNCTIONS,
+    params: [],
+    mode: 'all',
+  });
+  const objects = [...(tables.rows ?? []), ...(functions.rows ?? [])].map((r) => r.name).slice(0, 10);
+  if (objects.length > 0) {
+    throw new CutoverError(
+      'target_not_empty',
+      'the target schema already holds objects that this migration did not create',
+      { objects },
+    );
+  }
+}
+
+/** Snapshot non-ledger tables and functions created so far for this migration. */
+export async function recordCreatedObjects(ownerCall, { migrationId }) {
+  const tables = await ownerCall('query', { role: 'owner', sql: FOREIGN_TABLES, params: [], mode: 'all' });
+  for (const row of tables.rows ?? []) {
+    await ownerCall('query', {
+      role: 'owner',
+      sql: `INSERT INTO cutover_created (migration_id, kind, name) VALUES (?, 'table', ?)
+            ON CONFLICT (migration_id, kind, name) DO NOTHING`,
+      params: [migrationId, row.name],
+      mode: 'run',
+    });
+  }
+  const functions = await ownerCall('query', {
+    role: 'owner',
+    sql: FOREIGN_FUNCTIONS,
+    params: [],
+    mode: 'all',
+  });
+  for (const row of functions.rows ?? []) {
+    await ownerCall('query', {
+      role: 'owner',
+      sql: `INSERT INTO cutover_created (migration_id, kind, name) VALUES (?, 'function', ?)
+            ON CONFLICT (migration_id, kind, name) DO NOTHING`,
+      params: [migrationId, row.name],
+      mode: 'run',
+    });
+  }
+}
 
 export async function bootstrapMarker(ownerCall, { migrationId }) {
   const at = now();
@@ -28,6 +113,12 @@ export async function bootstrapMarker(ownerCall, { migrationId }) {
   await ownerCall('query', {
     role: 'owner',
     sql: GENERATION,
+    params: [],
+    mode: 'run',
+  });
+  await ownerCall('query', {
+    role: 'owner',
+    sql: CREATED,
     params: [],
     mode: 'run',
   });
@@ -94,8 +185,9 @@ export async function readMarker(ownerCall, migrationIdOrOpts) {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
-  } catch {
-    return null;
+  } catch (error) {
+    if (missingLedger(error)) return null;
+    throw error;
   }
 }
 
@@ -112,32 +204,43 @@ export async function dropTarget(ownerCall, { migrationId, onTableDropped = asyn
     error.code = 'precondition';
     throw error;
   }
-  const tables = await ownerCall('query', {
+
+  const created = await ownerCall('query', {
     role: 'owner',
-    sql: `SELECT table_name AS name FROM information_schema.tables
-          WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
-            AND table_name NOT IN ('cutover_ledger', 'system_generation')
-          ORDER BY table_name`,
-    params: [],
+    sql: `SELECT kind, name FROM cutover_created WHERE migration_id = ? ORDER BY kind, name`,
+    params: [migrationId ?? marker.migrationId],
     mode: 'all',
+  }).catch((error) => {
+    if (missingLedger(error)) return { rows: [] };
+    throw error;
   });
-  for (const row of tables.rows ?? []) {
-    await ownerCall('query', {
-      role: 'owner',
-      sql: `DROP TABLE IF EXISTS "${row.name}" CASCADE`,
-      params: [],
-      mode: 'run',
-    });
-    await onTableDropped(row.name);
+
+  for (const row of created.rows ?? []) {
+    if (row.kind === 'table') {
+      await ownerCall('query', {
+        role: 'owner',
+        sql: `DROP TABLE IF EXISTS ${quoteIdent(row.name)} CASCADE`,
+        params: [],
+        mode: 'run',
+      });
+      await onTableDropped(row.name);
+    } else if (row.kind === 'function') {
+      // Function names are stored as oid::regprocedure text (already typed signatures).
+      if (typeof row.name !== 'string' || row.name.length === 0 || /["\u0000]/.test(row.name)) {
+        throw new CutoverError('bad_ident', 'a function signature cannot be dropped safely', { name: row.name });
+      }
+      await ownerCall('query', {
+        role: 'owner',
+        sql: `DROP FUNCTION IF EXISTS ${row.name} CASCADE`,
+        params: [],
+        mode: 'run',
+      });
+    }
   }
+
   await ownerCall('query', {
     role: 'owner',
-    sql: `DO $$ DECLARE r record; BEGIN
-      FOR r IN SELECT p.oid::regprocedure AS sig FROM pg_proc p
-        JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname = current_schema() AND p.prokind = 'f'
-          AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
-      LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE'; END LOOP; END $$`,
+    sql: 'DROP TABLE IF EXISTS cutover_created CASCADE',
     params: [],
     mode: 'run',
   });
@@ -155,4 +258,5 @@ export async function dropTarget(ownerCall, { migrationId, onTableDropped = asyn
   });
 }
 
-export const MARKER_SQL = { ledger: LEDGER, generation: GENERATION };
+export const MARKER_SQL = { ledger: LEDGER, generation: GENERATION, created: CREATED };
+export { LEDGER_TABLES };

@@ -96,3 +96,77 @@ test('drain timeout rolls back', { skip: skipPg }, async (t) => {
   );
   await assertCleanRollback(anchor, gate, targetEnv, beforeDigests);
 });
+
+test('after-flip failures keep the postgres target and roll forward', { skip: skipPg }, async (t) => {
+  for (const kind of ['throw_flipped', 'throw_after_promote']) {
+    await t.test(kind, async (t2) => {
+      const { anchor, keyring, gate } = await openSeededCutover(t2, { audit: 20 });
+      const targetEnv = await freshTarget(t2);
+      let promoteCalls = 0;
+      const cutover = createCutover({
+        anchor,
+        gate,
+        keyring,
+        openTarget: async (connection, plugin) => {
+          const live = await targetEnv.openTarget(connection, plugin);
+          if (kind === 'throw_after_promote') {
+            const orig = live.ownerCall.bind(live);
+            live.ownerCall = async (handler, input) => {
+              const result = await orig(handler, input);
+              if (
+                handler === 'query' &&
+                typeof input?.sql === 'string' &&
+                /UPDATE cutover_ledger SET state = 'active'/i.test(input.sql)
+              ) {
+                promoteCalls += 1;
+                if (promoteCalls === 1) throw new Error('injected after promote');
+              }
+              return result;
+            };
+          }
+          return live;
+        },
+        onPoint: async (name) => {
+          if (name === 'flipped' && kind === 'throw_flipped') throw new Error('injected at flipped');
+        },
+        chunkRows: 50,
+      });
+
+      const outcome = await cutover
+        .run({ connection: targetEnv.connection, plugin: targetEnv.plugin })
+        .then((result) => ({ ok: true, result }))
+        .catch((error) => ({ ok: false, error }));
+
+      const record = await readBootRecord(anchor);
+      assert.equal(record.provider, 'postgres');
+      assert.equal(record.state, 'active');
+      assert.equal(anchor.isRetired(), true);
+
+      const owner = await targetEnv.openTarget(targetEnv.connection);
+      t2.after(() => owner.close().catch(() => {}));
+      const marker = await readMarker(owner.ownerCall);
+      assert.equal(marker?.state, 'active');
+      const tables = await owner.ownerStore.all(
+        `SELECT table_name AS name FROM information_schema.tables
+         WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
+         ORDER BY table_name`,
+      );
+      assert.ok(tables.length > 2, 'target still holds migrated tables');
+      assert.ok(
+        tables.some((row) => row.name === 'audit_log'),
+        'audit_log survived the after-flip failure',
+      );
+      const audit = await owner.ownerStore.get(`SELECT COUNT(*)::int AS n FROM audit_log`);
+      assert.ok(Number(audit.n) >= 20, 'copied rows survived');
+
+      if (outcome.ok) {
+        assert.equal(outcome.result.ok, true);
+        assert.equal(outcome.result.restart_required, true);
+      } else {
+        assert.ok(outcome.error instanceof CutoverError);
+        assert.notEqual(outcome.error.code, 'copy_failed');
+        assert.ok(['activation_failed', 'busy'].includes(outcome.error.code) || outcome.error.code !== 'target_not_empty');
+      }
+    });
+  }
+});

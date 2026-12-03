@@ -13,3 +13,6 @@ Written before the matrix runs. Do not edit without a deliberate commit that say
 | swap_started           | pending             | migrating on sqlite    | rolled_back     | sqlite        |
 | flipped                | pending             | active on postgres     | rolled_forward  | postgres      |
 | rollback_table_dropped | preparing or absent | active on sqlite       | rolled_back     | sqlite        |
+| flipped_failure        | pending             | active on postgres     | rolled_forward  | postgres      |
+| foreign_table          | absent              | active on sqlite       | none            | sqlite        |
+| marker_read_error      | pending             | active on postgres     | unknown then rolled_forward | postgres |

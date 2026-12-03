@@ -24,6 +24,9 @@ const POINTS = [
   'swap_started',
   'flipped',
   'rollback_table_dropped',
+  'flipped_failure',
+  'foreign_table',
+  'marker_read_error',
 ];
 const EXPECTED = {
   schema_partial: { action: 'rolled_back', authoritative: 'sqlite' },
@@ -35,6 +38,9 @@ const EXPECTED = {
   swap_started: { action: 'rolled_back', authoritative: 'sqlite' },
   flipped: { action: 'rolled_forward', authoritative: 'postgres' },
   rollback_table_dropped: { action: 'rolled_back', authoritative: 'sqlite' },
+  flipped_failure: { action: 'rolled_forward', authoritative: 'postgres' },
+  foreign_table: { action: 'none', authoritative: 'sqlite' },
+  marker_read_error: { action: 'unknown', authoritative: 'postgres' },
 };
 
 const auditRows = Number(process.env.CUTOVER_CRASH_AUDIT ?? (process.env.CUTOVER_LONG === '1' ? 1_000_000 : 2_000));
@@ -72,6 +78,7 @@ async function runCrashOnce(t, point, targetEnv, keyEntry) {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
+  const exitPoints = new Set(['flipped_failure', 'foreign_table', 'marker_read_error']);
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       try {
@@ -83,6 +90,16 @@ async function runCrashOnce(t, point, targetEnv, keyEntry) {
     }, 120_000);
     child.on('message', (msg) => {
       if (msg?.type === 'ack') acks.push(msg);
+      if (exitPoints.has(point)) {
+        if (msg?.type === 'point' && msg.name === point) {
+          // child continues and exits on its own for these cases
+        }
+        if (msg?.type === 'done' || msg?.type === 'error' || msg?.type === 'ready_for_recovery') {
+          clearTimeout(timer);
+          resolve(undefined);
+        }
+        return;
+      }
       if (msg?.type === 'point' && msg.name === point) {
         clearTimeout(timer);
         child.kill('SIGKILL');
@@ -93,6 +110,12 @@ async function runCrashOnce(t, point, targetEnv, keyEntry) {
       clearTimeout(timer);
       reject(error);
     });
+    if (exitPoints.has(point)) {
+      child.on('close', () => {
+        clearTimeout(timer);
+        resolve(undefined);
+      });
+    }
   });
 
   await new Promise((r) => {
@@ -105,10 +128,35 @@ async function runCrashOnce(t, point, targetEnv, keyEntry) {
   const anchor = createAnchorStore(raw);
   t.after(() => raw.close().catch(() => {}));
 
+  /** @type {any} */
+  let openTarget = targetEnv.openTarget;
+  if (point === 'marker_read_error') {
+    let failOnce = true;
+    openTarget = async (connection, plugin) => {
+      const opened = await targetEnv.openTarget(connection, plugin);
+      const orig = opened.ownerCall.bind(opened);
+      opened.ownerCall = async (handler, input) => {
+        if (
+          failOnce &&
+          handler === 'query' &&
+          typeof input?.sql === 'string' &&
+          /FROM cutover_ledger/i.test(input.sql)
+        ) {
+          failOnce = false;
+          const error = /** @type {Error & { code?: string }} */ (new Error('permission denied'));
+          error.code = '42501';
+          throw error;
+        }
+        return orig(handler, input);
+      };
+      return opened;
+    };
+  }
+
   const recovery = await recoverCutover({
     anchor,
     keyring,
-    openTarget: targetEnv.openTarget,
+    openTarget,
   });
   const expected = EXPECTED[point];
   assert.equal(recovery.action, expected.action, point);
@@ -119,22 +167,36 @@ async function runCrashOnce(t, point, targetEnv, keyEntry) {
     assert.equal(record.provider, 'sqlite');
     assert.equal(record.state, 'active');
     assert.equal(anchor.isRetired(), false);
+  } else if (expected.action === 'unknown') {
+    assert.equal(record.provider, 'postgres');
+    assert.equal(record.state, 'active');
+    assert.equal(anchor.isRetired(), false);
   } else {
     assert.equal(record.provider, 'postgres');
     assert.equal(record.state, 'active');
     assert.equal(anchor.isRetired(), true);
   }
 
-  const again = await recoverCutover({
-    anchor,
-    keyring,
-    openTarget: targetEnv.openTarget,
-  });
-  assert.equal(again.action, 'none');
+  if (expected.action === 'unknown') {
+    const again = await recoverCutover({
+      anchor,
+      keyring,
+      openTarget: targetEnv.openTarget,
+    });
+    assert.equal(again.action, 'rolled_forward');
+    assert.equal(anchor.isRetired(), true);
+  } else {
+    const again = await recoverCutover({
+      anchor,
+      keyring,
+      openTarget: targetEnv.openTarget,
+    });
+    assert.equal(again.action, 'none');
+  }
   return { acks, recovery, record };
 }
 
-test('nine-point crash matrix leaves one authoritative database', { skip: skipPg }, async (t) => {
+test('crash matrix leaves one authoritative database', { skip: skipPg }, async (t) => {
   const keyEntry = { id: 'kcrash', key: randomBytes(32).toString('base64') };
   for (const point of POINTS) {
     for (let run = 0; run < runsPerPoint; run += 1) {
