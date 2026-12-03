@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0
+
+### Added
+
+- PostgreSQL data layer, outbox worker path, and hot activation against the published `database-postgres@0.1.0` plugin.
+- Image pin file `image-plugins.json` for the official database plugin bundle hash.
+- Dependencies pinned to `@stallforge/contracts@0.3.0` and `@stallforge/plugin-sdk@0.3.0`.
+
+### Migration notes
+
+- Fresh Postgres installs need the `database-postgres` plugin bundle whose sha256 matches `image-plugins.json`.
+- Platform packages must be at 0.3.0 before this runtime tag.
+
 ## Unreleased
 
 ### Added
