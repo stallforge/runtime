@@ -63,8 +63,8 @@ for (let i = 0; i < files.length; i += 1) {
   });
   let pass = 0;
   let fail = 0;
-  /** @param {Buffer} chunk @param {'out'|'err'} stream */
-  const onChunk = (chunk, _stream) => {
+  /** @param {Buffer} chunk */
+  const onChunk = (chunk) => {
     const text = chunk.toString('utf8');
     fs.appendFileSync(logPath, text);
     process.stdout.write(text);
@@ -73,8 +73,8 @@ for (let i = 0; i < files.length; i += 1) {
       if (line.startsWith('✖') || line.startsWith('not ok')) fail += 1;
     }
   };
-  child.stdout.on('data', (chunk) => onChunk(chunk, 'out'));
-  child.stderr.on('data', (chunk) => onChunk(chunk, 'err'));
+  child.stdout.on('data', (chunk) => onChunk(chunk));
+  child.stderr.on('data', (chunk) => onChunk(chunk));
   const code = await new Promise((resolve) => child.on('exit', (value) => resolve(value ?? 1)));
   const ms = Date.now() - t0;
   if (code === 0) {
