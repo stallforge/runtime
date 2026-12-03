@@ -4,7 +4,7 @@ import { adminSession, bootWithDatabase, skipPg } from './helpers.mjs';
 
 const BUNDLE = process.env.PG_PLUGIN_BUNDLE ?? '';
 
-test('database routes refuse callers without system:migrate', async (t) => {
+test('database routes refuse callers without system:migrate', { skip: skipPg || !BUNDLE }, async (t) => {
   const h = await bootWithDatabase(t, { dbEnabled: false });
   await adminSession(h);
   const denied = await h.call('POST', '/api/setup/database/test', {
@@ -17,7 +17,7 @@ test('database routes refuse callers without system:migrate', async (t) => {
   assert.equal(denied.status, 401);
 });
 
-test('test route without an active database plugin is precondition_failed', async (t) => {
+test('test route without an active database plugin is precondition_failed', { skip: skipPg || !BUNDLE }, async (t) => {
   const h = await bootWithDatabase(t, { dbEnabled: false });
   const admin = await adminSession(h);
   const answer = await h.call('POST', '/api/setup/database/test', {

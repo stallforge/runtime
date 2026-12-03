@@ -4,7 +4,9 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { ACK_TEXT } from '../../src/database/tls-policy.mjs';
 import { renderSetupPage } from '../../src/setup/page.mjs';
-import { bootWithDatabase } from './helpers.mjs';
+import { bootWithDatabase, skipPg } from './helpers.mjs';
+
+const BUNDLE = process.env.PG_PLUGIN_BUNDLE ?? '';
 
 function nonce() {
   return randomBytes(16).toString('base64url');
@@ -39,7 +41,7 @@ test('renderSetupPage returns one HTML document with a strict CSP', () => {
   assert.doesNotThrow(() => new vm.Script(script, { filename: 'setup-page.js' }));
 });
 
-test('GET /setup negotiates HTML vs JSON', async (t) => {
+test('GET /setup negotiates HTML vs JSON', { skip: skipPg || !BUNDLE }, async (t) => {
   const h = await bootWithDatabase(t, { dbEnabled: false });
   const json = await h.call('GET', '/setup');
   assert.equal(json.status, 200);
@@ -58,7 +60,7 @@ test('GET /setup negotiates HTML vs JSON', async (t) => {
   assert.equal((text.match(/<script nonce=/g) || []).length, 1);
 });
 
-test('GET /admin/setup serves the document in the system stage', async (t) => {
+test('GET /admin/setup serves the document in the system stage', { skip: skipPg || !BUNDLE }, async (t) => {
   const h = await bootWithDatabase(t, { dbEnabled: false });
   const { adminSession } = await import('./helpers.mjs');
   await adminSession(h);

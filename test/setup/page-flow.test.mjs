@@ -100,7 +100,7 @@ test('page flow drives administrator through migrate using page field names', {
   assert.equal(h.kernel.stage.current(), 'commerce');
 });
 
-test('setup token HTML path still creates an administrator', async (t) => {
+test('setup token HTML path still creates an administrator', { skip: skipPg || !BUNDLE }, async (t) => {
   const h = await bootWithDatabase(t, { dbEnabled: false });
   const page = await h.call('GET', '/setup', { headers: { accept: 'text/html' } });
   assert.equal(page.status, 200);
