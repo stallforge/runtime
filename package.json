@@ -29,7 +29,7 @@
     "check:writers": "node tools/check-writers.mjs",
     "test:crash": "node --test test/cutover/crash.test.mjs",
     "test:crash:long": "CUTOVER_LONG=1 node --test test/cutover/crash.test.mjs",
-    "test:pg": "PG_REQUIRED=1 node --test --test-concurrency=1 \"test/**/*.test.mjs\"",
+    "test:pg": "PG_REQUIRED=1 node --test --test-concurrency=1 $(node tools/list-pg-tests.mjs)",
     "test:conformance:pg": "node --test test/conformance-pg.test.mjs",
     "compose:secrets": "node tools/compose-secrets.mjs",
     "check:n1": "node tools/check-n1.mjs lint && node tools/check-n1.mjs caps",
