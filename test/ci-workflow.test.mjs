@@ -43,3 +43,24 @@ test('the nightly job checks the node:sqlite surface on both lines on a schedule
   assert.ok(nightly.includes('schedule:') && nightly.includes('"26"') && nightly.includes('"24"'));
   assert.ok(nightly.includes('tools/check-sqlite-api.mjs'));
 });
+
+test('postgres matrix and extra jobs are present without latest tags or password literals', () => {
+  assert.match(ci, /permissions:\s*\n\s*contents:\s*read/);
+  assert.match(nightly, /permissions:\s*\n\s*contents:\s*read/);
+  assert.ok(ci.includes('postgres:') || /job.*postgres/i.test(ci));
+  for (const name of ['postgres', 'scope-two-tenant', 'outbox-soak', 'crash-matrix', 'n1']) {
+    assert.match(ci, new RegExp(`^\\s*${name}:`, 'm'), name);
+  }
+  for (const name of ['postgres-19', 'postgres-matrix-long', 'soak-long', 'crash-long', 'n1']) {
+    assert.match(nightly, new RegExp(`^\\s*${name}:`, 'm'), name);
+  }
+  assert.ok(ci.includes('pg: "16"') && ci.includes('pg: "18"'));
+  assert.ok(nightly.includes('postgres:19') || nightly.includes('pg: "19"'));
+  assert.ok(nightly.includes('schedule:') && nightly.includes('workflow_dispatch'));
+  assert.doesNotMatch(ci, /image:\s*\S*latest/);
+  assert.doesNotMatch(nightly, /image:\s*\S*latest/);
+  assert.doesNotMatch(ci, /POSTGRES_PASSWORD=/);
+  assert.ok(ci.includes('POSTGRES_HOST_AUTH_METHOD: trust'));
+  assert.ok(ci.includes('test:pg') || ci.includes('npm run test:pg'));
+  assert.ok(ci.includes('check:n1'));
+});
