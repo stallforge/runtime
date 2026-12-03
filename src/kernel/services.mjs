@@ -48,7 +48,7 @@ export function createServices({
   const outbox = createOutbox({ store, clock });
   const jobTicks = createJobTicks({ store, runnerId: instanceId, clock, log });
   const queue = createDatabaseQueue({ store, clock });
-  const locks = createLeaseLocks({ store, clock });
+  const locks = createLeaseLocks({ store, clock, scope: () => resolver.current() });
   const sharedCache = createSharedCache({
     cache: createMemoryCache({ clock: () => clock().getTime() }),
     store,
