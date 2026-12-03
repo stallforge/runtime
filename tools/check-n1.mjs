@@ -7,7 +7,6 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MIGRATION_TIMEOUTS } from '#contracts/src/manifest/validate.mjs';
 
-
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MARKER = /^--\s*contract-step:\s*(\S+)\s*$/m;
 
