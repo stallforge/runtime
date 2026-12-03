@@ -109,4 +109,10 @@ Files read: `contracts/src/data-api/physical-name.mjs` 1-12 (read-only), `src/lo
 ## Needs a decision
 
 1. Queue lease ownership: add `reserved_by` (or equivalent) and check it on acknowledge; optionally add nack/extend.
-2. Lease locks (`lock_leases`): whether names must be tenant/store scoped.
+
+## Follow-up status
+
+- Lease locks: scoped by `tenant_id` and `store_id` (platform default). Migration `0110_lock_lease_scope.sql` and provider predicates; two-tenant tests in `test/providers/lock-scope.test.mjs`.
+- Queue `reserved_by` / nack-extend: **NOT RUN**. The finding above still needs a schema decision; no code change in this pass.
+- `cleanup:test` on sibling packages: still present; it only removes leftover test databases and temp dirs after a suite, never production data.
+- database-postgres lint: `biome check src` at HEAD matches the pre-change tree (warnings only, no errors). Full-tree `biome check .` reports format errors under local untracked cache folders (for example `graft/.cache`); those are outside this change.

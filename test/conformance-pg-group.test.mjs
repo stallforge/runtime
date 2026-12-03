@@ -8,10 +8,17 @@ import { slotName } from './conformance/pg-slots.mjs';
 import { pgEnv } from './support/pg-env.mjs';
 
 const selected = process.env.CONFORMANCE_GROUP ?? null;
-const groups = selected ? [selected] : CONFORMANCE_GROUPS;
+// Plain `npm test` must not run every group in one process; the pg runner sets CONFORMANCE_GROUP.
+const groups = selected ? [selected] : [];
 
 if (selected && !CONFORMANCE_GROUPS.includes(selected)) {
   throw new Error(`CONFORMANCE_GROUP is not a known group: ${selected}`);
+}
+
+if (!selected) {
+  test('conformance group runner requires CONFORMANCE_GROUP', (t) => {
+    t.skip('not run: set CONFORMANCE_GROUP (and a slot) via the postgres test runner');
+  });
 }
 
 if (process.env.CONFORMANCE_SLOT_INDEX !== undefined && !process.env.CONFORMANCE_SLOT) {
