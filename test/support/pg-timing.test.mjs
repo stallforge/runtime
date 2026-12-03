@@ -20,13 +20,7 @@ test('checkBudgets reports missing, null and exceeded budgets', () => {
   assert.ok(problems.some((p) => p.includes('c.mjs') && p.includes('not in the timing report')));
   assert.ok(problems.some((p) => p.includes('c.mjs') && p.includes('no budget')));
   assert.ok(problems.some((p) => p.includes('b.mjs') && p.includes('over budget')));
-  assert.equal(
-    checkBudgets(
-      { files: [{ file: 'a.mjs', ms: 1000 }] },
-      { files: { 'a.mjs': 1500 } },
-    ).length,
-    0,
-  );
+  assert.equal(checkBudgets({ files: [{ file: 'a.mjs', ms: 1000 }] }, { files: { 'a.mjs': 1500 } }).length, 0);
 });
 
 test('checkBudgets ignores files listed in skip', () => {
