@@ -31,6 +31,7 @@
     "test:crash:long": "CUTOVER_LONG=1 node --test test/cutover/crash.test.mjs",
     "test:pg": "PG_REQUIRED=1 node --test \"test/**/*.test.mjs\"",
     "test:conformance:pg": "node --test test/conformance-pg.test.mjs",
+    "compose:secrets": "node tools/compose-secrets.mjs",
     "start": "node src/main.mjs serve",
     "check:all": "npm run lint && npm run typecheck && npm run brand:check && npm run plan-ids:check && npm run check:deps && npm run check:routes && npm run check:boundaries && npm run check:scope && npm run check:writers && npm run check:sqlite-api && npm test",
     "image:build": "node tools/image-context.mjs --out .image-context --build runtime:local",
