@@ -23,6 +23,7 @@ const ALLOW = new Set([
   'src/database/provider.mjs',
   'src/database/prepare.mjs',
   'src/ops/doctor.mjs',
+  'src/commands/worker.mjs',
 ]);
 
 // Mentions of the raw file handle that must stay behind the anchor wrapper after cutover.

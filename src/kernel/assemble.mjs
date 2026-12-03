@@ -315,7 +315,6 @@ export async function createKernel(options = {}) {
         queue: services.queue,
         store,
         log: logger,
-        clock,
         pollMs: config.consumerPollMs ?? 500,
       }),
     );
