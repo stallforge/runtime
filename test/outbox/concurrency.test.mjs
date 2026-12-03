@@ -3,6 +3,7 @@ import test from 'node:test';
 import { silentLogger } from '../../src/obs/log.mjs';
 import { createOutbox } from '../../src/outbox/outbox.mjs';
 import { createRelay } from '../../src/outbox/relay.mjs';
+import { waitFor } from '../support/wait.mjs';
 import { openPostgresStore, openSqliteStore, skipPg } from './helpers.mjs';
 
 const scope = { tenant: 'tenant-a', store: 'store-a' };
@@ -92,12 +93,13 @@ test('postgres concurrent writers and relays finish every event in order', { ski
       }
     }),
   );
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    const counts = await outbox.counts(scope);
-    if (counts.pending === 0 && counts.dead === 0) break;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+  await waitFor(
+    async () => {
+      const counts = await outbox.counts(scope);
+      return counts.pending === 0 && counts.dead === 0 ? counts : false;
+    },
+    { timeout: 15_000, interval: 10, description: 'outbox drained' },
+  );
   for (const relay of relays) await relay.stop();
   const counts = await outbox.counts(scope);
   assert.equal(counts.pending, 0);

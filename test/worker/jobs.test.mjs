@@ -8,6 +8,7 @@ import {
   signInAdmin,
   skipPg,
   startTestWorker,
+  waitFor,
 } from './helpers.mjs';
 
 const BUNDLE = process.env.PG_PLUGIN_BUNDLE ?? '';
@@ -44,9 +45,17 @@ test('jobs run once per tick across api and workers; worker mode keeps jobs off 
   const w1 = await startTestWorker(t, instance, { jobs: 'worker' });
   const w2 = await startTestWorker(t, instance, { jobs: 'worker' });
 
-  await new Promise((resolve) => setTimeout(resolve, 8000));
-
   const store = w1.worker.kernel.store;
+  await waitFor(
+    async () => {
+      const row = await store.get(
+        "SELECT COUNT(DISTINCT tick) AS n FROM job_ticks WHERE job_key = 'tick-worker|tick'",
+        [],
+      );
+      return Number(row?.n ?? 0) >= 5 ? row : false;
+    },
+    { timeout: 20_000, description: 'at least five distinct job ticks' },
+  );
   const ticks = await store.all(
     "SELECT tick, COUNT(*) AS n FROM job_ticks WHERE job_key = 'tick-worker|tick' GROUP BY tick ORDER BY tick",
     [],
@@ -75,30 +84,39 @@ test('jobs run once per tick across api and workers; worker mode keeps jobs off 
       )
     ).n,
   );
-  await new Promise((resolve) => setTimeout(resolve, 5000));
+  const windowStart = Date.now();
+  await waitFor(
+    async () => {
+      const row = await onlyWorkers.worker.kernel.store.get(
+        "SELECT COUNT(*) AS n FROM job_ticks WHERE job_key = 'tick-worker|tick'",
+        [],
+      );
+      return Number(row?.n ?? 0) > before ? row : false;
+    },
+    { timeout: 15_000, description: 'job ticks advance with api in worker mode' },
+  );
   const rows = await onlyWorkers.worker.kernel.store.all(
     "SELECT runner, ran_at FROM job_ticks WHERE job_key = 'tick-worker|tick' ORDER BY ran_at DESC LIMIT 30",
     [],
   );
   const apiId = apiWorker.kernel.services.instanceId;
-  const recent = rows.filter((r) => Date.parse(r.ran_at) > Date.now() - 6000);
+  const recent = rows.filter((r) => Date.parse(r.ran_at) > windowStart - 1000);
   assert.equal(recent.filter((r) => r.runner === apiId).length, 0, 'api in worker mode must not claim job ticks');
   assert.equal(apiWorker.kernel.background.allowRun(), false);
-  assert.ok(
-    Number(
-      (
-        await onlyWorkers.worker.kernel.store.get(
-          "SELECT COUNT(*) AS n FROM job_ticks WHERE job_key = 'tick-worker|tick'",
-          [],
-        )
-      ).n,
-    ) > before,
-  );
 
   const mid = Date.now();
   other.worker.requestShutdown();
   await other.worker.stop();
-  await new Promise((resolve) => setTimeout(resolve, 3500));
+  await waitFor(
+    async () => {
+      const after = await onlyWorkers.worker.kernel.store.all(
+        "SELECT ran_at FROM job_ticks WHERE job_key = 'tick-worker|tick' AND ran_at > ? ORDER BY ran_at",
+        [new Date(mid).toISOString()],
+      );
+      return after.length >= 2 ? after : false;
+    },
+    { timeout: 15_000, description: 'remaining worker keeps ticking' },
+  );
   const afterStop = await onlyWorkers.worker.kernel.store.all(
     "SELECT ran_at FROM job_ticks WHERE job_key = 'tick-worker|tick' AND ran_at > ? ORDER BY ran_at",
     [new Date(mid).toISOString()],

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PLATFORM_SCOPE } from '../../src/tenancy/scope.mjs';
 import { createConsumers } from '../../src/worker/consumers.mjs';
-import { makeCommerceInstance, skipPg, startTestWorker, waitFor } from './helpers.mjs';
+import { makeCommerceInstance, skipPg, startTestWorker, waitFor, waitForTicks } from './helpers.mjs';
 
 const BUNDLE = process.env.PG_PLUGIN_BUNDLE ?? '';
 
@@ -62,7 +62,8 @@ test('queue consumers deliver once, redeliver on throw, stop waits, and idle wit
   solo.register(
     'slow-q',
     async () => {
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      // Short intentional hold so stop() must wait for the in-flight handler.
+      await new Promise((resolve) => setTimeout(resolve, 50));
       released = true;
     },
     { leaseMs: 5000 },
@@ -106,7 +107,16 @@ test('queue consumers deliver once, redeliver on throw, stop waits, and idle wit
 
   const idle = createConsumers({ queue, store, pollMs: 50 });
   idle.start();
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  // Absence of work: wait a few poll intervals via a local tick clock, then assert idle.
+  let polls = 0;
+  const clock = setInterval(() => {
+    polls += 1;
+  }, 50);
+  try {
+    await waitForTicks(() => polls, 3, { timeout: 2000 });
+  } finally {
+    clearInterval(clock);
+  }
   assert.equal(idle.size, 0);
   await idle.stop();
 

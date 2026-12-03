@@ -13,8 +13,9 @@ import { registerTestCleanup } from '../cutover/helpers.mjs';
 import { boot } from '../kernel/helpers.mjs';
 import { pluginSource, writePlugin } from '../loader/helpers.mjs';
 import { adminSession, bootWithDatabase, freshTarget, skipPg, variable } from '../setup/helpers.mjs';
+import { waitFor as waitForCondition, waitForTicks } from '../support/wait.mjs';
 
-export { adminSession, pluginSource, registerTestCleanup, skipPg, variable, writePlugin };
+export { adminSession, pluginSource, registerTestCleanup, skipPg, variable, waitForTicks, writePlugin };
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const MAIN = path.join(root, 'src/main.mjs');
@@ -57,12 +58,13 @@ export async function makeCommerceInstance(t, { plugins = [] } = {}) {
     tls_mode: 'plain-local',
   };
   assertOk(await h.call('POST', '/api/setup/database/migrate', { token: admin.token, body }), 202);
-  let final = null;
-  for (let i = 0; i < 400; i += 1) {
-    final = await (await h.call('GET', '/api/setup/database/status', { token: admin.token })).json();
-    if (final.state === 'done' || final.state === 'failed') break;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+  const final = await waitForCondition(
+    async () => {
+      const status = await (await h.call('GET', '/api/setup/database/status', { token: admin.token })).json();
+      return status.state === 'done' || status.state === 'failed' ? status : false;
+    },
+    { timeout: 20_000, interval: 10, description: 'database migrate status' },
+  );
   if (final?.state !== 'done') throw new Error(`cutover failed: ${JSON.stringify(final)}`);
   // Mirror image plugins into dataDir/image and point the list at those absolute paths so both
   // in-process tests and a spawned worker (imageDir = <dataDir>/image) accept the entries.
@@ -85,10 +87,10 @@ export async function makeCommerceInstance(t, { plugins = [] } = {}) {
       ...variable('MASTER_KEY', h.masterKey),
       ...variable('DATA_DIR', h.dir),
       ...variable('JOBS', 'worker'),
-      ...variable('CACHE_POLL_MS', '1000'),
+      ...variable('CACHE_POLL_MS', '100'),
       ...variable('HOST', '127.0.0.1'),
       ...variable('PORT', '0'),
-      ...variable('GATE_DRAIN_MS', '5000'),
+      ...variable('GATE_DRAIN_MS', '500'),
       PG_PLUGIN_BUNDLE: process.env.PG_PLUGIN_BUNDLE ?? '',
     },
     stop: async () => undefined,
@@ -125,7 +127,7 @@ export async function ownerCount(instance, sql, params = []) {
   return Number(result.rows?.[0]?.n ?? 0);
 }
 
-export async function startTestWorker(t, instance, { jobs = 'worker', epochPollMs = 2000, env = {} } = {}) {
+export async function startTestWorker(t, instance, { jobs = 'worker', epochPollMs = 100, env = {} } = {}) {
   const healthPort = await freePort();
   const lines = [];
   const logger = createLogger({
@@ -143,7 +145,7 @@ export async function startTestWorker(t, instance, { jobs = 'worker', epochPollM
     ...variable('WORKER_HEALTH_PORT', String(healthPort)),
     ...variable('PORT', String(await freePort())),
     ...variable('JOBS', jobs),
-    ...variable('CACHE_POLL_MS', '1000'),
+    ...variable('CACHE_POLL_MS', '100'),
     ...env,
   };
   const config = loadConfig(mergedEnv);
@@ -214,14 +216,9 @@ export function spawnRuntime(t, command, env) {
   };
 }
 
+/** Re-export the shared poller; a number second argument remains the timeout. */
 export async function waitFor(fn, ms = 10_000) {
-  const started = Date.now();
-  for (;;) {
-    const value = await fn();
-    if (value) return value;
-    if (Date.now() - started > ms) throw new Error('waitFor timed out');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+  return waitForCondition(fn, typeof ms === 'number' ? { timeout: ms, description: 'condition' } : ms);
 }
 
 export async function bootApi(t, { dataDir, imageDir, masterKey, jobs = 'worker' }) {
@@ -230,8 +227,8 @@ export async function bootApi(t, { dataDir, imageDir, masterKey, jobs = 'worker'
     env: {
       ...variable('MASTER_KEY', masterKey),
       ...variable('JOBS', jobs),
-      ...variable('CACHE_POLL_MS', '1000'),
-      ...variable('GATE_DRAIN_MS', '5000'),
+      ...variable('CACHE_POLL_MS', '100'),
+      ...variable('GATE_DRAIN_MS', '500'),
     },
     imageDir,
     createLoader: (context) =>

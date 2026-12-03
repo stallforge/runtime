@@ -22,6 +22,7 @@ import { grantRuntimeRole } from '../../src/tenancy/grants.mjs';
 import { runScoped, TENANT_WIDE_STORE } from '../../src/tenancy/scope.mjs';
 import { dropDatabase, openSlot, pgAvailable, scratchDatabase, skipPg } from '../database/pg-slot.mjs';
 import { sharedRuntimeRole } from '../support/pg-template.mjs';
+import { waitFor } from '../support/wait.mjs';
 
 export { pgAvailable, skipPg };
 
@@ -341,7 +342,27 @@ export async function freshTarget(t) {
     await slot.close().catch(() => {});
     const cleaner = await openSlot();
     try {
-      await dropDatabase(cleaner, database.name);
+      // Poll the plain drop briefly; fall back to forced drop via dropDatabase.
+      try {
+        await waitFor(
+          async () => {
+            const soft = await cleaner
+              .call('query', {
+                connection: admin,
+                role: 'owner',
+                sql: `DROP DATABASE IF EXISTS "${database.name}"`,
+                params: [],
+                mode: 'run',
+              })
+              .then(() => true)
+              .catch(() => false);
+            return soft;
+          },
+          { timeout: 2000, interval: 10, description: `plain drop ${database.name}` },
+        );
+      } catch {
+        await dropDatabase(cleaner, database.name);
+      }
       // Shared process role is dropped at process end, not per test.
     } finally {
       await cleaner.close().catch(() => {});

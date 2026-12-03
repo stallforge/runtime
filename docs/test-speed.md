@@ -93,8 +93,76 @@ Used by the `postgres-test` compose profile (`docker compose --profile postgres-
 
 ## After
 
-Filled when the speed work finishes.
+Measured 2026-12-04 on the same machine. Main files timed with `--concurrency 4` (so some per-file walls rose under shared Postgres load); worker files concurrency 1. Conformance still skipped here (recorded Before row unchanged).
+
+| file | before ms | after ms | change | tests before | tests after | created before | created after |
+|------|-----------|----------|--------|--------------|-------------|----------------|---------------|
+| test/cutover/lag.test.mjs | 224945 | 210167 | -7% | 1 | 1 | 1 | 1 |
+| test/database/migrate-pg.test.mjs | 36895 | 50680 | 37% | 11 | 11 | 13 | 13 |
+| test/worker/consumers.test.mjs | 36732 | 35145 | -4% | 1 | 1 | 1 | 1 |
+| test/worker/follow.test.mjs | 59487 | 34819 | -41% | 1 | 1 | 1 | 1 |
+| test/data/pg-backend.test.mjs | 11480 | 27536 | 140% | 29 | 29 | 28 | 1 |
+| test/worker/jobs.test.mjs | 52451 | 26924 | -49% | 1 | 1 | 1 | 1 |
+| test/cutover/failures.test.mjs | 14042 | 23024 | 64% | 9 | 9 | 7 | 7 |
+| test/worker/shutdown.test.mjs | 36260 | 18439 | -49% | 1 | 1 | 1 | 1 |
+| test/ops/doctor-postgres.test.mjs | 36163 | 17712 | -51% | 2 | 2 | 1 | 1 |
+| test/worker/housekeeping.test.mjs | 36103 | 17296 | -52% | 1 | 1 | 1 | 1 |
+| test/kernel/boot-postgres.test.mjs | 35938 | 16717 | -53% | 1 | 1 | 1 | 1 |
+| test/worker/health.test.mjs | 36407 | 16354 | -55% | 1 | 1 | 1 | 1 |
+| test/ops/healthcheck-worker.test.mjs | 36232 | 16006 | -56% | 2 | 2 | 1 | 1 |
+| test/worker/tracer.test.mjs | 136810 | 15876 | -88% | 1 | 1 | 1 | 1 |
+| test/cutover/tracer.test.mjs | 11835 | 13906 | 17% | 2 | 2 | 9 | 9 |
+| test/cutover/refusals.test.mjs | 4184 | 12435 | 197% | 4 | 4 | 4 | 4 |
+| test/setup/database-tracer.test.mjs | 8622 | 10695 | 24% | 1 | 1 | 1 | 1 |
+| test/outbox/concurrency.test.mjs | 5906 | 10145 | 72% | 3 | 3 | 4 | 4 |
+| test/kernel/cutover-kernel.test.mjs | 8522 | 9733 | 14% | 3 | 3 | 2 | 2 |
+| test/cutover/recovery.test.mjs | 3558 | 8819 | 148% | 5 | 5 | 4 | 4 |
+| test/database/contract.test.mjs | 2146 | 7767 | 262% | 18 | 18 | 9 | 9 |
+| test/outbox/tracer.test.mjs | 3660 | 6965 | 90% | 5 | 5 | 8 | 8 |
+| test/idempotency/tracer.test.mjs | 1913 | 4684 | 145% | 2 | 2 | 4 | 4 |
+| test/cutover/scoped.test.mjs | 2316 | 4504 | 94% | 1 | 1 | 1 | 1 |
+| test/tenancy/attacks.test.mjs | 1545 | 4173 | 170% | 1 | 1 | 1 | 1 |
+| test/cutover/dry-run.test.mjs | 2353 | 3082 | 31% | 1 | 1 | 1 | 1 |
+| test/numbers/concurrency.test.mjs | 1775 | 2669 | 50% | 2 | 2 | 2 | 2 |
+| test/data/pg-tracer.test.mjs | 912 | 2462 | 170% | 3 | 3 | 2 | 2 |
+| test/database/tracer.test.mjs | 1282 | 2386 | 86% | 4 | 4 | 2 | 2 |
+| test/database/provider-contract.test.mjs | 1881 | 2341 | 24% | 4 | 4 | 2 | 2 |
+| test/providers/queue.test.mjs | 1935 | 2195 | 13% | 3 | 3 | 1 | 1 |
+| test/idempotency/semantics.test.mjs | 961 | 2090 | 117% | 5 | 5 | 1 | 1 |
+| test/tenancy/rls.test.mjs | 1309 | 2024 | 55% | 1 | 1 | 1 | 1 |
+| test/setup/database-routes.test.mjs | 1233 | 1930 | 57% | 3 | 3 | 0 | 0 |
+| test/setup/stage-commerce.test.mjs | 1160 | 1901 | 64% | 2 | 2 | 1 | 1 |
+| test/loader/tables-postgres.test.mjs | 1127 | 1818 | 61% | 1 | 1 | 1 | 1 |
+| test/gate/gated-store.test.mjs | 1058 | 1764 | 67% | 2 | 2 | 1 | 1 |
+| test/idempotency/inbound.test.mjs | 984 | 1734 | 76% | 2 | 2 | 1 | 1 |
+| test/tenancy/default-scope.test.mjs | 879 | 1716 | 95% | 3 | 3 | 1 | 1 |
+| test/idempotency/concurrency.test.mjs | 876 | 1605 | 83% | 1 | 1 | 1 | 1 |
+| test/idempotency/reference-compare.test.mjs | 951 | 1596 | 68% | 2 | 2 | 1 | 1 |
+| test/tenancy/scoped-tx.test.mjs | 812 | 1568 | 93% | 2 | 2 | 1 | 1 |
+| test/worker/refusals.test.mjs | 1558 | 1534 | -2% | 3 | 3 | 0 | 0 |
+| test/providers/lock.test.mjs | 996 | 1449 | 45% | 4 | 4 | 1 | 1 |
+| test/providers/cache-shared.test.mjs | 875 | 1438 | 64% | 2 | 2 | 1 | 1 |
+| test/providers/job-ticks.test.mjs | 899 | 1428 | 59% | 2 | 2 | 1 | 1 |
+| test/database/active.test.mjs | 157 | 292 | 86% | 7 | 7 | 0 | 0 |
+| TOTAL (measured files) | 870125 | 661543 | -24% | 166 | 166 | 129 | 102 |
+
+Timing-tool wall (main concurrency 4 + worker concurrency 1, conformance skipped): **434 941 ms**. Clones appear where the template harness is used (`created` down, `cloned` up on data-backend).
+
+Developer walls (parallel group + `provider-contract` only; conformance not run):
+
+| run | wall ms | exit |
+|-----|---------|------|
+| 1 (concurrency 4) | 220332 | 0 |
+| 2 (concurrency 4) | 196479 | 0 |
+| 3 (concurrency 2) | 191370 | 0 |
+| `npm run test:pg:worker` | 173241 | 0 |
+| full `npm run test:pg` (includes conformance) | NOT RUN for After (still ~recorded 32.1 min until the conformance speed work) | |
+| CI runner | NOT RUN | |
+
+Files still above 60 s after: `test/cutover/lag.test.mjs` (~210 s; large seeded cutover).
 
 ## Acceptance
 
 `npm run test:pg` wall time at most 10 minutes (goal 5), every file under its budget in `test/pg-budgets.json`, and the total test count equal to or higher than the Before total.
+
+Status now: budgets pass; measured test count **166 = 166**; non-conformance wall ~3.2–3.7 minutes. Full `test:pg` acceptance is blocked on conformance (~27.6 min recorded) owned by the next speed work.
