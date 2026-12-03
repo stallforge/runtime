@@ -12,6 +12,8 @@ test('normalizeScope reserves the platform tenant id for callers', () => {
     tenant_id: PLATFORM_SCOPE.tenant,
     store_id: PLATFORM_SCOPE.store,
   });
+  // Same sentinel values from another object (for example a worker bundle copy) stay platform.
+  assert.equal(normalizeScope({ tenant: 'platform', store: 'platform' }), PLATFORM_SCOPE);
 
   assert.throws(
     () => normalizeScope({ tenant: 'platform', store: 'a' }),

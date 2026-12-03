@@ -1,5 +1,6 @@
 // Queue consumer loops for the worker: one poller per registered queue, concurrency one.
 import { listScopes } from '../tenancy/default-scope.mjs';
+import { PLATFORM_SCOPE } from '../tenancy/scope.mjs';
 
 /**
  * @param {{
@@ -38,7 +39,7 @@ export function createConsumers({ queue, store, log = undefined, pollMs = 500 })
     try {
       return await listScopes(store);
     } catch {
-      return [{ tenant: 'platform', store: 'platform' }];
+      return [PLATFORM_SCOPE];
     }
   }
 

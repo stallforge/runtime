@@ -1,5 +1,6 @@
 // Per-process token bucket for public routes, keyed by tenant, store and client; plus the client address resolver.
 import net from 'node:net';
+import { PLATFORM_SCOPE } from '../tenancy/scope.mjs';
 
 export const DEFAULT_LIMIT = Object.freeze({ capacity: 60, perSecond: 10 });
 
@@ -34,7 +35,7 @@ export function createPublicLimiter({
 
   return Object.freeze({
     check({ route, ip, scope }) {
-      const where = scope ?? { tenant: 'platform', store: 'platform' };
+      const where = scope ?? PLATFORM_SCOPE;
       const own = route?.rateLimit === undefined ? '' : `:${route.id}`;
       return take(`${where.tenant}:${where.store}:${ip ?? 'unknown'}${own}`, route?.rateLimit);
     },

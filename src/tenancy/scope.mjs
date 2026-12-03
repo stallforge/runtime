@@ -19,7 +19,10 @@ export function normalizeScope(scope) {
   const store = scope?.store ?? null;
   if (tenant === null && store === null) return PLATFORM_SCOPE;
   if (tenant === null) throw new TenancyError('bad_scope', 'a store scope needs a tenant');
-  if (scope !== PLATFORM_SCOPE && tenant === PLATFORM_SCOPE.tenant) {
+  // Structural match: worker bundles and callers may hold a different object identity
+  // for the same platform sentinel values.
+  if (tenant === PLATFORM_SCOPE.tenant) {
+    if (store === PLATFORM_SCOPE.store) return PLATFORM_SCOPE;
     throw new TenancyError('bad_scope', 'the platform tenant id is reserved');
   }
   const parts = store === null ? [tenant] : [tenant, store];
