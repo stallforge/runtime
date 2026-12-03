@@ -72,21 +72,7 @@ test('pgEnv reports not run with variable names only when unset', () => {
   }
 });
 
-test('tracer: one conformance group runs end to end on the PostgreSQL kernel', { timeout: 600000 }, async (t) => {
-  const env = pgEnv();
-  if (!env.ok) {
-    t.skip(env.reason);
-    return;
-  }
-  const started = Date.now();
-  const adapter = createPgKernelAdapter();
-  const report = await runHostConformance(adapter, { only: ['load-and-refuse'] });
-  logTiming('tracer/load-and-refuse', Date.now() - started, `cases=${report.results.length}`);
-  assert.deepEqual(failures(report), []);
-  assert.equal(report.ok, true);
-  assert.ok(report.results.length > 0);
-  assert.ok(report.results.every((item) => item.group === 'load-and-refuse'));
-});
+// The parity loop already runs every group on PostgreSQL; a separate tracer group is not needed.
 
 for (const group of CONFORMANCE_GROUPS) {
   test(`parity: ${group} matches on sqlite and postgres`, { timeout: 1_200_000 }, async (t) => {
@@ -109,7 +95,7 @@ for (const group of CONFORMANCE_GROUPS) {
   });
 }
 
-test('negative control: a postgres adapter that hides audit rows fails the capability group', {
+test('negative control: a postgres adapter that hides audit rows fails the denied-and-audited case', {
   timeout: 600000,
 }, async (t) => {
   const env = pgEnv();
@@ -123,8 +109,10 @@ test('negative control: a postgres adapter that hides audit rows fails the capab
     name: 'kernel-postgres-without-audit',
     create: async (options) => ({ ...(await base.create(options)), audit: () => [] }),
   };
-  const report = await runHostConformance(broken, { only: ['capabilities'] });
-  logTiming('negative-control/capabilities', Date.now() - started);
+  const report = await runHostConformance(broken, { onlyCases: 'denied-and-audited' });
+  logTiming('negative-control/denied-and-audited', Date.now() - started);
   assert.equal(report.ok, false);
-  assert.ok(report.results.some((item) => item.status === 'fail' && item.id.includes('denied-and-audited')));
+  assert.equal(report.results.length, 1);
+  assert.equal(report.results[0].status, 'fail');
+  assert.ok(report.results[0].id.includes('denied-and-audited'));
 });

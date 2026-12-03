@@ -161,6 +161,23 @@ Developer walls (parallel group + `provider-contract` only; conformance not run)
 
 Files still above 60 s after: `test/cutover/lag.test.mjs` (~210 s; large seeded cutover).
 
+## Per-case phase profile, before
+
+Taken with `CONFORMANCE_TIMING=1` on the `parity: load-and-refuse` group (6 cases) before any snapshot or close-wait change. Numbers are mean milliseconds per case across those 6 creates/closes; share is of the sum of phase means (~15.9 s).
+
+| phase | mean ms | share |
+|-------|---------|-------|
+| boot1 | 49 | 0.3% |
+| admin | 138 | 0.9% |
+| activate | 2045 | 12.9% |
+| cutover | 2348 | 14.8% |
+| imageCopy | 10 | 0.1% |
+| boot2 | 557 | 3.5% |
+| signIn | 105 | 0.7% |
+| close | 10612 | 66.9% |
+
+Group wall: sqlite 1481 ms, postgres 99300 ms. Close (fixed sleeps + drop) dominates; activate and cutover are the next costs. Snapshot restore and pool-end waits target close, activate, and cutover.
+
 ## Acceptance
 
 `npm run test:pg` wall time at most 10 minutes (goal 5), every file under its budget in `test/pg-budgets.json`, and the total test count equal to or higher than the Before total.

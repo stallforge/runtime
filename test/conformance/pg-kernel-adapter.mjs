@@ -10,6 +10,7 @@ import { conformanceAuditView } from '../../src/guard/audit-view.mjs';
 import { createKernel } from '../../src/kernel/assemble.mjs';
 import { createKernelLoader } from '../../src/kernel/loader-adapter.mjs';
 import { readManifest } from '../../src/loader/bundle.mjs';
+import { createPhaseTimer } from '../support/conformance-timing.mjs';
 import { pgEnv } from '../support/pg-env.mjs';
 import { makeCommerceInstance } from '../worker/helpers.mjs';
 
@@ -122,8 +123,9 @@ export function createPgKernelAdapter() {
   }
   return {
     name: 'kernel-postgres',
-    async create({ limits } = {}) {
+    async create({ limits, group: _group, id: _id } = {}) {
       const hooks = [];
+      const timer = createPhaseTimer();
       const t = {
         after(fn) {
           hooks.push(fn);
@@ -172,25 +174,34 @@ export function createPgKernelAdapter() {
           req.on('error', reject);
           req.end(payload ?? undefined);
         });
-      const boot = async () => {
+      const boot = async ({ timePhases = false } = {}) => {
         writeList();
-        kernel = await createKernel({
-          env,
-          dataDir,
-          imageDir,
-          port: 0,
-          host: '127.0.0.1',
-          dormancy: 'off',
-          write: () => {},
-          createLoader: (context) => createKernelLoader(context, loaderOptions(context, limits)),
-        });
-        await kernel.start();
-        // Host-conformance cases expect synchronous fan-out (delivered > 0). Commerce binds the
-        // transactional outbox, which queues instead; clear it for this adapter surface only.
-        kernel.loader.host.setOutbox(null);
-        const answer = await call('POST', '/api/auth/sign-in', { body: { email, password, mode: 'bearer' } });
-        if (answer.status !== 200) throw new Error(`the adapter could not sign in (${answer.status}): ${answer.text}`);
-        token = JSON.parse(answer.text).token;
+        const startKernel = async () => {
+          kernel = await createKernel({
+            env,
+            dataDir,
+            imageDir,
+            port: 0,
+            host: '127.0.0.1',
+            dormancy: 'off',
+            write: () => {},
+            createLoader: (context) => createKernelLoader(context, loaderOptions(context, limits)),
+          });
+          await kernel.start();
+          // Host-conformance cases expect synchronous fan-out (delivered > 0). Commerce binds the
+          // transactional outbox, which queues instead; clear it for this adapter surface only.
+          kernel.loader.host.setOutbox(null);
+        };
+        if (timePhases) await timer.time('boot2', startKernel);
+        else await startKernel();
+        const signIn = async () => {
+          const answer = await call('POST', '/api/auth/sign-in', { body: { email, password, mode: 'bearer' } });
+          if (answer.status !== 200)
+            throw new Error(`the adapter could not sign in (${answer.status}): ${answer.text}`);
+          token = JSON.parse(answer.text).token;
+        };
+        if (timePhases) await timer.time('signIn', signIn);
+        else await signIn();
       };
       const restart = async () => {
         if (kernel !== null) await kernel.shutdown('restart');
@@ -211,7 +222,8 @@ export function createPgKernelAdapter() {
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
       };
-      await boot();
+      await boot({ timePhases: true });
+      timer.flush();
       return {
         async load(dir) {
           const peek = readJson(path.join(dir, 'plugin.json'));
@@ -328,21 +340,25 @@ export function createPgKernelAdapter() {
           }
         },
         async close() {
+          const closeTimer = createPhaseTimer();
           try {
-            await kernel?.shutdown('done');
-            // Let pool sockets settle before DROP DATABASE WITH FORCE (avoids 57P01 races).
-            await new Promise((resolve) => setTimeout(resolve, 150));
-            for (const fn of [...hooks].reverse()) {
-              try {
-                await fn();
-              } catch {
-                /* cleanup best-effort */
+            await closeTimer.time('close', async () => {
+              await kernel?.shutdown('done');
+              // Let pool sockets settle before DROP DATABASE WITH FORCE (avoids 57P01 races).
+              await new Promise((resolve) => setTimeout(resolve, 150));
+              for (const fn of [...hooks].reverse()) {
+                try {
+                  await fn();
+                } catch {
+                  /* cleanup best-effort */
+                }
               }
-            }
-            await new Promise((resolve) => setTimeout(resolve, 200));
+              await new Promise((resolve) => setTimeout(resolve, 200));
+            });
           } catch {
             /* shutdown best-effort */
           } finally {
+            closeTimer.flush();
             releaseEmitGuard();
           }
         },

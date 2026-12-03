@@ -13,6 +13,7 @@ import { registerTestCleanup } from '../cutover/helpers.mjs';
 import { boot } from '../kernel/helpers.mjs';
 import { pluginSource, writePlugin } from '../loader/helpers.mjs';
 import { adminSession, bootWithDatabase, freshTarget, skipPg, variable } from '../setup/helpers.mjs';
+import { createPhaseTimer } from '../support/conformance-timing.mjs';
 import { waitFor as waitForCondition, waitForTicks } from '../support/wait.mjs';
 
 export { adminSession, pluginSource, registerTestCleanup, skipPg, variable, waitForTicks, writePlugin };
@@ -47,36 +48,45 @@ export function installExtraPlugin(imageDir, dataDir, plugin) {
 }
 
 export async function makeCommerceInstance(t, { plugins = [] } = {}) {
-  const h = await bootWithDatabase(t, { dbEnabled: false });
+  const timer = createPhaseTimer();
+  const h = await timer.time('boot1', () => bootWithDatabase(t, { dbEnabled: false }));
   for (const plugin of plugins) installExtraPlugin(h.imageDir, h.dir, plugin);
-  const admin = await adminSession(h);
-  assertOk(await h.call('POST', '/api/plugins/database-postgres/activate', { token: admin.token }));
+  const admin = await timer.time('admin', () => adminSession(h));
+  await timer.time('activate', async () => {
+    assertOk(await h.call('POST', '/api/plugins/database-postgres/activate', { token: admin.token }));
+  });
   const target = await freshTarget(t);
   const body = {
     owner_url: target.connection.owner_url,
     runtime_url: target.connection.runtime_url,
     tls_mode: 'plain-local',
   };
-  assertOk(await h.call('POST', '/api/setup/database/migrate', { token: admin.token, body }), 202);
-  const final = await waitForCondition(
-    async () => {
-      const status = await (await h.call('GET', '/api/setup/database/status', { token: admin.token })).json();
-      return status.state === 'done' || status.state === 'failed' ? status : false;
-    },
-    { timeout: 20_000, interval: 10, description: 'database migrate status' },
-  );
-  if (final?.state !== 'done') throw new Error(`cutover failed: ${JSON.stringify(final)}`);
+  await timer.time('cutover', async () => {
+    assertOk(await h.call('POST', '/api/setup/database/migrate', { token: admin.token, body }), 202);
+    const final = await waitForCondition(
+      async () => {
+        const status = await (await h.call('GET', '/api/setup/database/status', { token: admin.token })).json();
+        return status.state === 'done' || status.state === 'failed' ? status : false;
+      },
+      { timeout: 20_000, interval: 10, description: 'database migrate status' },
+    );
+    if (final?.state !== 'done') throw new Error(`cutover failed: ${JSON.stringify(final)}`);
+  });
   // Mirror image plugins into dataDir/image and point the list at those absolute paths so both
   // in-process tests and a spawned worker (imageDir = <dataDir>/image) accept the entries.
-  const imageInData = path.join(h.dir, 'image');
-  fs.cpSync(h.imageDir, imageInData, { recursive: true });
-  const listPath = path.join(h.dir, 'plugins.json');
-  const list = JSON.parse(fs.readFileSync(listPath, 'utf8')).map((entry) => ({
-    ...entry,
-    dir: path.join(imageInData, path.basename(entry.dir)),
-  }));
-  fs.writeFileSync(listPath, `${JSON.stringify(list, null, 2)}\n`);
-  await h.stop();
+  const imageInData = await timer.time('imageCopy', async () => {
+    const dest = path.join(h.dir, 'image');
+    fs.cpSync(h.imageDir, dest, { recursive: true });
+    const listPath = path.join(h.dir, 'plugins.json');
+    const list = JSON.parse(fs.readFileSync(listPath, 'utf8')).map((entry) => ({
+      ...entry,
+      dir: path.join(dest, path.basename(entry.dir)),
+    }));
+    fs.writeFileSync(listPath, `${JSON.stringify(list, null, 2)}\n`);
+    await h.stop();
+    return dest;
+  });
+  timer.flush();
   return {
     dataDir: h.dir,
     imageDir: imageInData,
