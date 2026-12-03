@@ -160,6 +160,10 @@ export async function createKernel(options = {}) {
     let instanceWarnings = [];
     /** @type {any} */
     let initialStore = anchor;
+    /** @type {object | null} sealed connection used to retarget the data backend after commerce boot */
+    let postgresConnection = null;
+    /** @type {string | null} */
+    let postgresPluginName = null;
 
     if (bootRecord.provider === 'postgres' && bootRecord.state === 'active') {
       const row = await readConnection(anchor, 'active');
@@ -167,6 +171,8 @@ export async function createKernel(options = {}) {
         throw new KernelError('boot_connection_missing', 'the active PostgreSQL connection is missing', 2);
       }
       const connection = openConnection({ keyring, sealed: row.sealed });
+      postgresConnection = connection;
+      postgresPluginName = row.plugin;
       if (connection?.tls_mode === 'encrypted-unverified') {
         instanceWarnings = ['database-tls-unverified'];
         logger.warn('database_tls_unverified', { tls_mode: connection.tls_mode });
@@ -242,6 +248,9 @@ export async function createKernel(options = {}) {
     const active = createActiveStore(initialStore, { generation: bootRecord.generation });
     const store = createGatedStore(active.store, { gate });
     lifecycle.addShutdownHook('store', () => store.close());
+    if (lateBound !== null) {
+      lifecycle.addShutdownHook('database-boot-call', () => lateBound.close());
+    }
 
     logger.info('boot_record', {
       provider: bootRecord.provider,
@@ -518,13 +527,44 @@ export async function createKernel(options = {}) {
         const pending = await setup.prepare();
         await loader.start({ stage: stage.current() });
         if (lateBound !== null) {
-          const plugin = databasePlugin();
+          const plugin = postgresPluginName ?? databasePlugin();
           const digest = lateBound.sha256;
           lateBound.bind({
             call: (handler, input, callOptions) => loader.core.callHandler(plugin, handler, input, callOptions),
             close: async () => undefined,
             ...(digest ? { sha256: digest } : {}),
           });
+          // After a commerce restart the system store is already Postgres, but the data backend
+          // still starts as SQLite; retarget it now so plugin tables land on the active engine.
+          if (postgresConnection !== null) {
+            let rowLevelSecurity = true;
+            try {
+              const value = await settings.get(store, {
+                owner: 'core',
+                key: 'tenancy.row_level_security',
+                scope: null,
+              });
+              if (value === false) rowLevelSecurity = false;
+            } catch {
+              rowLevelSecurity = true;
+            }
+            const connection = postgresConnection;
+            const call = (handler, input) =>
+              loader.core.callHandler(plugin, handler, {
+                ...input,
+                connection,
+                role: input?.role ?? 'runtime',
+              });
+            const ownerCall = (handler, input) =>
+              loader.core.callHandler(plugin, handler, {
+                ...input,
+                connection,
+                role: input?.role ?? 'owner',
+              });
+            await backendControl.control.retarget(createPostgresDataBackend({ call, ownerCall, rowLevelSecurity }), {
+              redeclare: true,
+            });
+          }
         }
         if (stage.current() === 'commerce') {
           await services.scopeResolver.refresh();

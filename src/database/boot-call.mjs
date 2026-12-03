@@ -82,7 +82,12 @@ export function createLateBoundCall(initial) {
     },
     /** @param {{ call: Function, close?: Function, sha256?: string } | null} next */
     bind(next) {
+      const prior = current;
       current = next;
+      // Drop the boot-time bundle instance so its pools do not outlive the swap to the loader.
+      if (prior && prior !== next && typeof prior.close === 'function') {
+        void Promise.resolve(prior.close()).catch(() => undefined);
+      }
     },
     async close() {
       const prior = current;

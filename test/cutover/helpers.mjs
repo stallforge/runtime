@@ -298,17 +298,32 @@ export async function freshTarget(t) {
 
   const cleanup = async () => {
     await slot.close().catch(() => {});
+    // Prefer a quiet drop after pools close; FORCE only if the soft drop fails.
+    await new Promise((resolve) => setTimeout(resolve, 100));
     const cleaner = await openSlot();
     try {
-      await cleaner
+      const soft = await cleaner
         .call('query', {
           connection: admin,
           role: 'owner',
-          sql: `DROP DATABASE IF EXISTS "${database.name}" WITH (FORCE)`,
+          sql: `DROP DATABASE IF EXISTS "${database.name}"`,
           params: [],
           mode: 'run',
         })
-        .catch(() => {});
+        .then(() => true)
+        .catch(() => false);
+      if (!soft) {
+        await cleaner
+          .call('query', {
+            connection: admin,
+            role: 'owner',
+            sql: `DROP DATABASE IF EXISTS "${database.name}" WITH (FORCE)`,
+            params: [],
+            mode: 'run',
+          })
+          .catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
       await cleaner
         .call('query', {
           connection: admin,
@@ -319,7 +334,7 @@ export async function freshTarget(t) {
         })
         .catch(() => {});
     } finally {
-      await cleaner.close();
+      await cleaner.close().catch(() => {});
     }
   };
   t.after(cleanup);
