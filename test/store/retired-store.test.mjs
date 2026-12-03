@@ -7,6 +7,70 @@ import { StoreError } from '../../src/store/errors.mjs';
 import { prepareSystemStore } from '../../src/store/index.mjs';
 import { createAnchorStore } from '../../src/store/retired-store.mjs';
 
+const READ_ONLY = new Set([
+  'kind',
+  'path',
+  'info',
+  'hookFailures',
+  'get',
+  'all',
+  'afterCommit',
+  'close',
+  'retire',
+  'isRetired',
+]);
+
+test('every writing method of a retired store rejects', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'retired-enum-'));
+  const { store: raw } = await prepareSystemStore({ dataDir: dir });
+  const store = createAnchorStore(raw);
+  store.retire();
+
+  for (const name of Object.getOwnPropertyNames(store)) {
+    if (READ_ONLY.has(name)) continue;
+    assert.ok(['exec', 'run', 'transaction'].includes(name), `unlisted method ${name}: classify it`);
+  }
+
+  await assert.rejects(
+    () =>
+      store.run(
+        `INSERT INTO audit_log (id, occurred_at, actor_type, actor_id, action, target, tenant_id, store_id, outcome, details_json, request_id)
+         VALUES ('x', '2026-01-01T00:00:00.000Z', 'system', 't', 't', 't', NULL, NULL, 'success', '{}', NULL)`,
+      ),
+    (error) => error instanceof StoreError && error.code === 'store_retired',
+  );
+  await assert.rejects(
+    () =>
+      store.transaction((tx) =>
+        tx.run(`UPDATE audit_log SET id = id WHERE id = 'missing'`),
+      ),
+    (error) => error instanceof StoreError && error.code === 'store_retired',
+  );
+  await assert.rejects(
+    () => store.exec('SELECT 1; DROP TABLE audit_log'),
+    (error) => error instanceof StoreError && error.code === 'store_retired',
+  );
+  await assert.rejects(
+    () => store.run('ATTACH DATABASE ":memory:" AS other'),
+    (error) => error instanceof StoreError && error.code === 'store_retired',
+  );
+  await assert.rejects(
+    () => store.run('DETACH DATABASE other'),
+    (error) => error instanceof StoreError && error.code === 'store_retired',
+  );
+  await assert.rejects(
+    () => store.run('VACUUM'),
+    (error) => error instanceof StoreError && error.code === 'store_retired',
+  );
+  await assert.rejects(
+    () => store.run('PRAGMA busy_timeout = 1'),
+    (error) => error instanceof StoreError && error.code === 'store_retired',
+  );
+
+  await store.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('retired store allows boot-table writes and refuses everything else', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'retired-'));
   const { store: raw } = await prepareSystemStore({ dataDir: dir });

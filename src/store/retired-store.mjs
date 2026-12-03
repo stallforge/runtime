@@ -33,6 +33,7 @@ export function checkStatement(sql) {
       if (piece.includes('=')) throw refuse(sql);
       continue;
     }
+    if (verb === 'ATTACH' || verb === 'DETACH' || verb === 'VACUUM') throw refuse(sql);
     if (verb === 'WITH') {
       if (MUTATING_WORD.test(piece)) throw refuse(sql);
       continue;

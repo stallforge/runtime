@@ -97,6 +97,36 @@ test('drain timeout rolls back', { skip: skipPg }, async (t) => {
   await assertCleanRollback(anchor, gate, targetEnv, beforeDigests);
 });
 
+test('activation failure leaves a permanent restart hold', { skip: skipPg }, async (t) => {
+  const { anchor, keyring, gate } = await openSeededCutover(t, { audit: 20 });
+  const targetEnv = await freshTarget(t);
+  const cutover = createCutover({
+    anchor,
+    gate,
+    keyring,
+    openTarget: targetEnv.openTarget,
+    activate: async () => {
+      throw new Error('activation injected failure');
+    },
+    chunkRows: 50,
+  });
+
+  const result = await cutover.run({ connection: targetEnv.connection, plugin: targetEnv.plugin });
+  assert.equal(result.ok, true);
+  assert.equal(result.restart_required, true);
+  assert.equal(gate.isHeld(), true);
+  assert.equal(gate.isHeld('restart_required'), true);
+
+  assert.throws(
+    () => gate.admit({ method: 'POST', path: '/demo', gateExempt: false }),
+    (error) => error?.details?.reason === 'restart_required',
+  );
+  assert.throws(
+    () => gate.admit({ method: 'POST', path: '/maintenance', gateExempt: true }),
+    (error) => error?.details?.reason === 'restart_required',
+  );
+});
+
 test('after-flip failures keep the postgres target and roll forward', { skip: skipPg }, async (t) => {
   for (const kind of ['throw_flipped', 'throw_after_promote']) {
     await t.test(kind, async (t2) => {

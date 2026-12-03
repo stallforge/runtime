@@ -219,6 +219,12 @@ export function createCutover({
         if (activate !== null) after = await activate({ target, generation, migrationId, connection });
       } catch (error) {
         logger?.error?.('cutover_activation_failed', { error });
+        // End the cutover hold, then keep a permanent non-exemptible restart hold.
+        // Discard the restart release so finally cannot reopen writes.
+        const endCutover = release;
+        release = null;
+        endCutover?.();
+        gate.hold('restart_required', { exemptible: false });
         after = { activated: false, restart_required: true };
       }
       status = { ...status, state: 'done', step: 'done' };

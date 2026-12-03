@@ -31,6 +31,8 @@ Before the flip, every failure rolls back: drop target tables that belong to thi
 
 The process keeps serving on PostgreSQL without a restart. Audit entries for cutover use outcomes `success` or `failure` (not a free-form status). The owner-side target handle is left open until process shutdown: closing it would call the plugin’s process-wide `close` and drop the live runtime pools. Tests that drop the scratch database must stop the kernel first so soft `DROP DATABASE` can succeed without `FORCE`.
 
+After a failed activation the process must be restarted; writes stay refused under a permanent `restart_required` hold until then.
+
 ## Not covered
 
 - Plugin-facing inbound webhook dedupe is deferred until an SDK area exists; host and core code dedupe with the inbound claim, plugins with `insert_if_absent`.
