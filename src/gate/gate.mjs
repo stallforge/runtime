@@ -80,9 +80,20 @@ export function createWriteGate({
     return exempt ? noop : counted();
   }
 
-  function assertWritable() {
-    const first = holds.keys().next();
-    if (!first.done) throw refusal(first.value);
+  /** @param {string} [reason] when set, only that hold blocks; otherwise any hold blocks */
+  function assertWritable(reason) {
+    if (reason === undefined) {
+      const first = holds.keys().next();
+      if (!first.done) throw refusal(first.value);
+      return;
+    }
+    if (holds.has(reason)) throw refusal(reason);
+  }
+
+  /** @param {string} [reason] when set, true only for that hold; otherwise true if any hold exists */
+  function isHeld(reason) {
+    if (reason === undefined) return holds.size > 0;
+    return holds.has(reason);
   }
 
   async function drain({ timeoutMs = drainMs } = {}) {
@@ -126,12 +137,12 @@ export function createWriteGate({
     hold,
     admit,
     assertWritable,
+    isHeld,
     drain,
     addDrainable(name, work) {
       drainables.set(name, work);
       return () => drainables.delete(name);
     },
-    isHeld: () => holds.size > 0,
     inFlight: () => active.size,
     status: () => ({
       writes: holds.size === 0 ? 'open' : 'refused',

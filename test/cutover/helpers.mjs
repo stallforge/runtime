@@ -377,9 +377,10 @@ export async function freshTarget(t) {
             groups.get(key).push(row);
           }
           for (const group of groups.values()) {
+            const storeId = group[0].store_id ?? TENANT_WIDE_STORE;
             const scope = {
               tenant: group[0].tenant_id,
-              store: group[0].store_id ?? TENANT_WIDE_STORE,
+              store: storeId === TENANT_WIDE_STORE ? null : storeId,
             };
             await runScoped(ownerStore, scope, async (tx) => insertVia(table, group, tx));
           }
@@ -393,14 +394,16 @@ export async function freshTarget(t) {
         const pairs = await ownerStore.all(
           `SELECT DISTINCT tenant_id AS tenant, store_id AS store FROM "${table.name}" ORDER BY tenant_id, store_id`,
         );
+        const order = table.pks.map((p) => `"${p}"`).join(', ');
         for (const pair of pairs) {
-          const scope = { tenant: pair.tenant, store: pair.store ?? TENANT_WIDE_STORE };
+          const storeId = pair.store ?? TENANT_WIDE_STORE;
+          const scope = { tenant: pair.tenant, store: storeId === TENANT_WIDE_STORE ? null : storeId };
           await runScoped(ownerStore, scope, async (tx) => {
-            const part = await independentDigest(tx, table);
-            // Re-add rows by reading again so the digest matches source ordering independence.
-            // independentDigest already summed; fold by reading hex is not enough — re-read rows.
-            const order = table.pks.map((p) => `"${p}"`).join(', ');
-            const rows = await tx.all(`SELECT * FROM "${table.name}" ORDER BY ${order}`);
+            // Exact store_id filter: RLS also shows tenant-wide ('-') rows in every store scope.
+            const rows = await tx.all(
+              `SELECT * FROM "${table.name}" WHERE tenant_id = ? AND store_id = ? ORDER BY ${order}`,
+              [pair.tenant, storeId],
+            );
             for (const row of rows) {
               const mapped = {};
               for (const col of table.columns) {
@@ -410,7 +413,6 @@ export async function freshTarget(t) {
               }
               digest.add(table.columns, mapped);
             }
-            void part;
           });
         }
         return digest;

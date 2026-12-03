@@ -161,14 +161,21 @@ export async function copyTable({ anchor, target, table, chunkRows = 500, onChun
       const mapped = rows.map((row) => mapRow(table, row));
       if (scope === null) {
         await target.insertRows(table, mapped);
-      } else if (typeof target.insertRowsScoped === 'function') {
-        await target.insertRowsScoped(table, mapped, scope);
-      } else if (target.ownerStore) {
-        await runScoped(target.ownerStore, scope, async (tx) => {
-          await target.insertRows(table, mapped, { tx });
-        });
       } else {
-        await target.insertRows(table, mapped, { scope });
+        // normalizeScope rejects a literal "-", so tenant-wide rows pass store: null.
+        const runScope = {
+          tenant: scope.tenant,
+          store: scope.store === TENANT_WIDE_STORE ? null : scope.store,
+        };
+        if (typeof target.insertRowsScoped === 'function') {
+          await target.insertRowsScoped(table, mapped, runScope);
+        } else if (target.ownerStore) {
+          await runScoped(target.ownerStore, runScope, async (tx) => {
+            await target.insertRows(table, mapped, { tx });
+          });
+        } else {
+          await target.insertRows(table, mapped, { scope: runScope });
+        }
       }
       copied += mapped.length;
       after = table.pks.map((p) => rows[rows.length - 1][p]);
