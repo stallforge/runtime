@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONFORMANCE_GROUPS } from '@stallforge/plugin-sdk/conformance';
+import { CONFORMANCE_GROUPS } from '#sdk/conformance';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const KNOWN_FLAKE = /57P01|terminating connection due to administrator command|Connection terminated/;

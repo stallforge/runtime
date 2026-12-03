@@ -14,7 +14,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { CONFORMANCE_GROUPS } from '@stallforge/plugin-sdk/conformance';
+import { CONFORMANCE_GROUPS } from '#sdk/conformance';
 
 /** Target serial-equivalent budget per parallel shard (about 6 minutes wall at concurrency 4). */
 const SHARD_TARGET_MS = 360_000;

@@ -1,7 +1,17 @@
 #!/usr/bin/env node
-// Schema compatibility check: migration linter, timeout caps, previous-release read path.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+// Schema compatibility check: migration linter, timeout caps, previous-release read path.
+import { createHash } from 'node:crypto';
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -128,11 +138,21 @@ export function runN1({ root = ROOT, tag = previousTag(root), env = process.env 
       return { status: 'pass', previous_tag: tag, skipped_reason: 'previous tag predates the check' };
     if (!env.PG_TEST_URL || !env.PG_PLUGIN_BUNDLE)
       return { status: 'not_run', previous_tag: tag, skipped_reason: 'PG_TEST_URL or PG_PLUGIN_BUNDLE missing' };
+    // Align the previous release's image pin with the bundle under test so prepare
+    // can load the current postgres plugin (schema materialization), then HEAD migrates.
+    const bundlePath = env.PG_PLUGIN_BUNDLE;
+    if (existsSync(bundlePath)) {
+      const sha256 = createHash('sha256').update(readFileSync(bundlePath)).digest('hex');
+      writeFileSync(
+        join(prev, 'image-plugins.json'),
+        `${JSON.stringify({ format: 1, plugins: [{ name: 'database-postgres', sha256 }] }, null, 2)}\n`,
+      );
+    }
     const ci = run('npm', ['ci', '--ignore-scripts'], prev);
     if (ci.status !== 0)
       return { status: 'fail', previous_tag: tag, skipped_reason: 'previous release install failed' };
     const out = mkdtempSync(join(tmpdir(), 'n1-'));
-    const prep = run('node', ['tools/n1-prepare.mjs', '--out', out], prev);
+    const prep = run('node', ['tools/n1-prepare.mjs', '--out', out], prev, env);
     if (prep.status !== 0)
       return { status: 'fail', previous_tag: tag, skipped_reason: 'previous release could not make its database' };
     const lastLine = prep.stdout.trim().split('\n').at(-1);
