@@ -39,8 +39,14 @@ test('postgres concurrent claims never return the same id', { skip: skipPg }, as
     seen.add(row.id);
   }
   assert.equal(seen.size, ids.length);
-  assert.equal(a.every((row) => row.claimed_by === 'r-a'), true);
-  assert.equal(b.every((row) => row.claimed_by === 'r-b'), true);
+  assert.equal(
+    a.every((row) => row.claimed_by === 'r-a'),
+    true,
+  );
+  assert.equal(
+    b.every((row) => row.claimed_by === 'r-b'),
+    true,
+  );
 });
 
 test('postgres concurrent writers and relays finish every event in order', { skip: skipPg }, async (t) => {

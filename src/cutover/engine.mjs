@@ -251,6 +251,7 @@ export function createCutover({
         };
       }
       if (flipped) {
+        /** @type {unknown} */
         let rollFailed = null;
         try {
           await rollForward();
@@ -261,7 +262,7 @@ export function createCutover({
         if (rollFailed) {
           const failure = new CutoverError(
             'activation_failed',
-            String(/** @type {any} */ (rollFailed)?.message ?? rollFailed),
+            String(rollFailed instanceof Error ? rollFailed.message : rollFailed),
           );
           status = { ...status, state: 'failed', error: { code: failure.code, message: failure.message } };
           throw failure;

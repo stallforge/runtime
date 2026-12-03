@@ -50,7 +50,11 @@ export function createRelay({
       result = await events.deliver(envelope, { skip });
       if (result.delivered.length > 0) await remember(scope, row.id, result.delivered);
     } catch (error) {
-      const { dead } = await outbox.fail(scope, row, error?.code ?? 'relay_error', runnerId);
+      const code =
+        error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+          ? error.code
+          : 'relay_error';
+      const { dead } = await outbox.fail(scope, row, code, runnerId);
       return dead ? 'dead' : 'retry';
     }
     if (result.failed.length > 0) {
