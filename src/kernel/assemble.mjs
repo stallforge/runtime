@@ -45,6 +45,7 @@ import { openConnection, readConnection } from '../store/boot-connection.mjs';
 import { prepareSystemStore, readBootRecord } from '../store/index.mjs';
 import { createAnchorStore } from '../store/retired-store.mjs';
 import { ensureDefaultScope } from '../tenancy/default-scope.mjs';
+import { createConsumers } from '../worker/consumers.mjs';
 import { createBackground } from './background.mjs';
 import { checkBootRecord, tokenMatcher } from './boot-checks.mjs';
 import { createDegradedKernel, wipedVolumeError } from './degraded.mjs';
@@ -307,6 +308,17 @@ export async function createKernel(options = {}) {
     const backendControl = createActiveBackend(createSqliteDataBackend({ store, clock }));
     const services = createServices({ store, backendControl: backendControl.control, config, gate, clock, logger });
     const background = createBackground({ services, store, config, gate, logger });
+    // Jobs and background ticks share one gate: worker mode stays off until force:true.
+    services.hostOptions.allowRun = () => background.allowRun();
+    background.setConsumers(
+      createConsumers({
+        queue: services.queue,
+        store,
+        log: logger,
+        clock,
+        pollMs: config.consumerPollMs ?? 500,
+      }),
+    );
 
     /** @type {ReturnType<typeof assertLoader> | null} */
     let loader = null;

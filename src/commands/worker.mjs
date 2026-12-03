@@ -1,6 +1,5 @@
 // Worker process entry: runs background work against an active PostgreSQL database.
 import fs from 'node:fs';
-import path from 'node:path';
 import { loadConfig } from '../config/index.mjs';
 import { peekBoot } from '../database/boot-decision.mjs';
 import { bootExitCode } from '../kernel/errors.mjs';

@@ -36,8 +36,13 @@ export async function createWorkerHealth({ kernel, host, port, logger }) {
           await kernel.store.get('SELECT 1 AS ok', []);
           const status = kernel.background.status?.() ?? {};
           const age = status.lastTickAt ? Date.now() - status.lastTickAt : null;
-          const stale = age !== null && age > 5 * (kernel.config.backgroundMs ?? 1000);
-          if (stale || status.lastError) {
+          const interval = kernel.config.backgroundMs ?? 1000;
+          // A missing last tick is only stale after one interval (boot grace); later gaps use five.
+          const stale =
+            age === null
+              ? status.running === true && Date.now() - (status.startedAt ?? Date.now()) > interval
+              : age > 5 * interval;
+          if (!status.running || stale || status.lastError) {
             return {
               status: 503,
               body: {

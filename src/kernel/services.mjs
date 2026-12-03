@@ -102,7 +102,7 @@ export function createServices({
 
   const hostOptions = {
     outbox,
-    tickLock: jobTicks,
+    tickLock: (input) => jobTicks.claim(input),
     areas: { numbers: createNumbersArea({ numbers, scope: scopeSupplier }) },
     allowRun,
   };

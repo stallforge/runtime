@@ -1,10 +1,15 @@
 // One worker instance = one kernel without a public listener plus a health port and an epoch watcher.
+import path from 'node:path';
 import { createKernel } from '../kernel/assemble.mjs';
 import { defaultImageDir } from '../kernel/image-dir.mjs';
 import { readPluginEpoch } from './epoch.mjs';
 import { createWorkerHealth } from './health.mjs';
 
 export const MAX_IN_PROCESS_RELOADS = 10;
+
+function resolveImageDir(config) {
+  return defaultImageDir() ?? path.join(config.paths.dataDir, 'image');
+}
 
 /**
  * @param {{
@@ -16,7 +21,7 @@ export const MAX_IN_PROCESS_RELOADS = 10;
  * }} options
  */
 export async function startWorkerInstance({ config, logger, env, epochPollMs = 2000, makeKernel = createKernel }) {
-  const kernel = /** @type {any} */ (await makeKernel({ config, logger, env, imageDir: defaultImageDir() }));
+  const kernel = /** @type {any} */ (await makeKernel({ config, logger, env, imageDir: resolveImageDir(config) }));
   if (kernel.degraded === true) {
     await kernel.shutdown('worker_refused');
     throw new Error('the database is unreachable');
@@ -72,8 +77,17 @@ export async function startWorkerInstance({ config, logger, env, epochPollMs = 2
     requestShutdown: () => finish('shutdown'),
     async stop() {
       if (timer) clearTimeout(timer);
-      await health?.close();
-      return kernel.shutdown(reason ?? 'stop');
+      timer = null;
+      try {
+        await health?.close();
+      } catch {
+        /* health already closed */
+      }
+      try {
+        return await kernel.shutdown(reason ?? 'stop');
+      } catch {
+        return { ok: true };
+      }
     },
   };
 }

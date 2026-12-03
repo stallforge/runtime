@@ -1,7 +1,12 @@
 // Attributes timers to plugins. While installed, the global timer functions remember the timers created inside plugin code
 // (inside runAs), so a plugin that leaves one running after dispose is noticed. Host timers use node:timers and are never seen.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { clearInterval as clearNativeInterval, clearTimeout as clearNativeTimeout } from 'node:timers';
+import {
+  clearInterval as clearNativeInterval,
+  clearTimeout as clearNativeTimeout,
+  setInterval as nativeSetInterval,
+  setTimeout as nativeSetTimeout,
+} from 'node:timers';
 import { promisify } from 'node:util';
 
 export function createTimerWatch() {
@@ -31,9 +36,10 @@ export function createTimerWatch() {
     };
     /** @this {any} */
     const timeout = function (fn, ms, ...args) {
+      const base = saved?.setTimeout ?? nativeSetTimeout;
       const plugin = who.getStore();
-      if (plugin === undefined || typeof fn !== 'function') return saved.setTimeout.call(this, fn, ms, ...args);
-      const handle = saved.setTimeout.call(
+      if (plugin === undefined || typeof fn !== 'function') return base.call(this, fn, ms, ...args);
+      const handle = base.call(
         this,
         (...rest) => {
           untrack(handle);
@@ -46,8 +52,9 @@ export function createTimerWatch() {
     };
     /** @this {any} */
     const interval = function (fn, ms, ...args) {
+      const base = saved?.setInterval ?? nativeSetInterval;
       const plugin = who.getStore();
-      const handle = saved.setInterval.call(this, fn, ms, ...args);
+      const handle = base.call(this, fn, ms, ...args);
       return plugin === undefined || typeof fn !== 'function' ? handle : track(plugin, handle);
     };
     const custom = saved.setTimeout[promisify.custom];
@@ -56,19 +63,20 @@ export function createTimerWatch() {
     globalThis.setInterval = /** @type {typeof setInterval} */ (/** @type {any} */ (interval));
     globalThis.clearTimeout = (handle) => {
       untrack(handle);
-      return saved.clearTimeout(handle);
+      return (saved?.clearTimeout ?? clearNativeTimeout)(handle);
     };
     globalThis.clearInterval = (handle) => {
       untrack(handle);
-      return saved.clearInterval(handle);
+      return (saved?.clearInterval ?? clearNativeInterval)(handle);
     };
   }
 
   function uninstall() {
     installs = Math.max(0, installs - 1);
     if (installs === 0 && saved !== null) {
-      Object.assign(globalThis, saved);
+      const restore = saved;
       saved = null;
+      Object.assign(globalThis, restore);
     }
   }
 

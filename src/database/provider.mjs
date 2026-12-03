@@ -178,7 +178,12 @@ export async function createProviderStore({ call, connection, role = 'runtime', 
       closed = true;
       await Promise.allSettled([...open].map((id) => send('rollback', { tx: id })));
       open.clear();
-      await send('close', {});
+      try {
+        await send('close', {});
+      } catch (error) {
+        // Shutdown may deactivate the database plugin before the store closes; treat that as done.
+        if (/** @type {{ code?: string }} */ (error)?.code !== 'store_unavailable') throw error;
+      }
     },
   };
   return store;

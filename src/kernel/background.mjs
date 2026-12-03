@@ -26,6 +26,8 @@ export function createBackground({ services, store, config, gate, logger = null 
   let inFlight = Promise.resolve();
   /** @type {number | null} */
   let lastTickAt = null;
+  /** @type {number | null} */
+  let startedAt = null;
   /** @type {unknown} */
   let lastError = null;
   /** @type {any} */
@@ -70,6 +72,7 @@ export function createBackground({ services, store, config, gate, logger = null 
     if (!enabled()) return;
     if (started) return;
     started = true;
+    startedAt = Date.now();
     services.relay.start?.();
     if (store.kind === 'postgres') services.sharedCache.start?.();
     consumers?.start?.();
@@ -84,6 +87,7 @@ export function createBackground({ services, store, config, gate, logger = null 
     for (const timer of timers) clearInterval(timer);
     timers.length = 0;
     started = false;
+    startedAt = null;
     forced = false;
     await consumers?.stop?.();
     await services.relay.stop?.();
@@ -97,7 +101,7 @@ export function createBackground({ services, store, config, gate, logger = null 
     enabled,
     forced: () => forced,
     allowRun,
-    status: () => ({ running: started, forced, lastTickAt, lastError }),
+    status: () => ({ running: started, forced, lastTickAt, lastError, startedAt }),
     get consumers() {
       return consumers;
     },

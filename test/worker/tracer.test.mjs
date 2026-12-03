@@ -76,7 +76,11 @@ test('worker starts on commerce postgres and serves only the health port', {
   assert.equal(worker.kernel.address, null);
   const live = await fetch(`http://127.0.0.1:${healthPort}/health/live`);
   assert.equal(live.status, 200);
-  const ready = await fetch(`http://127.0.0.1:${healthPort}/health/ready`);
+  let ready = await fetch(`http://127.0.0.1:${healthPort}/health/ready`);
+  for (let i = 0; i < 40 && ready.status !== 200; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    ready = await fetch(`http://127.0.0.1:${healthPort}/health/ready`);
+  }
   assert.equal(ready.status, 200);
   const root = await fetch(`http://127.0.0.1:${healthPort}/`);
   assert.equal(root.status, 404);
