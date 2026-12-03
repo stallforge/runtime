@@ -63,7 +63,12 @@ export async function scratchDatabase(slot) {
     connection: describe(withDatabase(adminUrl, name), false),
     pooledConnection: pooledAvailable ? describe(withDatabase(pooledUrl, name), true) : null,
     drop: async () => {
-      await sql(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      // End this slot's pools first so FORCE is rarely needed (avoids 57P01 on live clients).
+      await slot.call('close', {}).catch(() => {});
+      const soft = await sql(`DROP DATABASE IF EXISTS "${name}"`)
+        .then(() => true)
+        .catch(() => false);
+      if (!soft) await sql(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`).catch(() => {});
     },
   };
 }

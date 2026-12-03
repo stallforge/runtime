@@ -51,7 +51,11 @@ async function bootForCutover(t, { dir = tempDir(t), dbEnabled = false } = {}) {
   const masterKey = `ktest:${randomBytes(32).toString('base64')}`;
   return boot(t, {
     dir,
-    env: { ...variable('MASTER_KEY', masterKey), ...variable('GATE_DRAIN_MS', '5000') },
+    env: {
+      ...variable('MASTER_KEY', masterKey),
+      ...variable('GATE_DRAIN_MS', '2000'),
+      ...variable('DRAIN_MS', '1000'),
+    },
     imageDir,
     createLoader: (context) =>
       createKernelLoader(context, {
@@ -125,6 +129,8 @@ test('kernel cutover reaches commerce on postgres without restart', { skip: skip
   assert.equal(queued.queued, true);
   const tick = await h.kernel.services.relay.tick();
   assert.ok(typeof tick.claimed === 'number');
+  // Release plugin pools before freshTarget DROP DATABASE (avoids 57P01 on teardown).
+  await h.stop();
 });
 
 test('cutover activation failure leaves postgres with restart_required and an open gate', {
@@ -144,4 +150,5 @@ test('cutover activation failure leaves postgres with restart_required and an op
   assert.equal(result.restart_required, true);
   assert.equal(h.kernel.store.kind, 'postgres');
   assert.equal(h.kernel.gate.isHeld(), false);
+  await h.stop();
 });

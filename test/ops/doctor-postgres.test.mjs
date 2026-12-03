@@ -49,6 +49,7 @@ test('doctor postgres checks pass on a commerce instance', { skip: skipPg, timeo
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   assert.equal(final?.state, 'done', JSON.stringify(final));
+  // Stop before doctor + DROP so cutover owner pools are closed (store.close → closeAll).
   await h.stop();
 
   const report = await runDoctor({

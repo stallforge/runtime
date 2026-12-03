@@ -31,7 +31,11 @@ test('after cutover a fresh boot serves on postgres in the commerce stage', {
 
   const restarted = await boot(t, {
     dir: h.dir,
-    env: { ...variable('MASTER_KEY', h.masterKey), ...variable('GATE_DRAIN_MS', '5000') },
+    env: {
+      ...variable('MASTER_KEY', h.masterKey),
+      ...variable('GATE_DRAIN_MS', '2000'),
+      ...variable('DRAIN_MS', '1000'),
+    },
     imageDir: h.imageDir,
     createLoader: (context) =>
       createKernelLoader(context, {
@@ -45,4 +49,7 @@ test('after cutover a fresh boot serves on postgres in the commerce stage', {
   assert.equal(restarted.kernel.stage.current(), 'commerce');
   assert.equal(restarted.kernel.store.kind, 'postgres');
   assert.equal((await restarted.call('GET', '/health/ready')).status, 200);
+  // Release postgres pools before freshTarget's after-hook DROP DATABASE; otherwise
+  // FORCE terminates live clients and node:test reports 57P01 after asserts passed.
+  await restarted.stop();
 });

@@ -5,7 +5,6 @@ import path from 'node:path';
 import { createKernelLoader } from '../../src/kernel/loader-adapter.mjs';
 import { freshTarget, skipPg } from '../cutover/helpers.mjs';
 import { adminSession, boot, tempDir, variable } from '../kernel/helpers.mjs';
-import { writePlugin } from '../loader/helpers.mjs';
 
 export { adminSession, freshTarget, skipPg, tempDir, variable };
 
@@ -36,7 +35,11 @@ export async function bootWithDatabase(t, { dir = tempDir(t), dbEnabled = true }
   const masterKey = `ktest:${randomBytes(32).toString('base64')}`;
   const started = await boot(t, {
     dir,
-    env: { ...variable('MASTER_KEY', masterKey), ...variable('GATE_DRAIN_MS', '5000') },
+    env: {
+      ...variable('MASTER_KEY', masterKey),
+      ...variable('GATE_DRAIN_MS', '2000'),
+      ...variable('DRAIN_MS', '1000'),
+    },
     imageDir,
     createLoader: (context) =>
       createKernelLoader(context, {

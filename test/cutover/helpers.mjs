@@ -300,19 +300,23 @@ export async function freshTarget(t) {
   const cleanup = async () => {
     await slot.close().catch(() => {});
     // Prefer a quiet drop after pools close; FORCE only if the soft drop fails.
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Retry soft drop — pool.end() can return before Postgres releases the backend.
     const cleaner = await openSlot();
     try {
-      const soft = await cleaner
-        .call('query', {
-          connection: admin,
-          role: 'owner',
-          sql: `DROP DATABASE IF EXISTS "${database.name}"`,
-          params: [],
-          mode: 'run',
-        })
-        .then(() => true)
-        .catch(() => false);
+      let soft = false;
+      for (let attempt = 0; attempt < 10 && !soft; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        soft = await cleaner
+          .call('query', {
+            connection: admin,
+            role: 'owner',
+            sql: `DROP DATABASE IF EXISTS "${database.name}"`,
+            params: [],
+            mode: 'run',
+          })
+          .then(() => true)
+          .catch(() => false);
+      }
       if (!soft) {
         await cleaner
           .call('query', {
