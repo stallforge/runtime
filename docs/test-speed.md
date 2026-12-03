@@ -221,5 +221,7 @@ Status now: conformance wall **78 671 ms** (under 6 min). Full `npm run test:p
 - Push workflow: `verify` (Node 26 + 24) ∥ `plan` → `postgres` shards (`["1","serial"]` from timing) ∥ worker / crash / n1 / scope / 30 s soak / image → `ci-ok`
 - Projected critical path: verify (~lint+typecheck+sqlite) + longest shard + gate; local shard plan is one parallel shard plus serial (conformance groups + serial files)
 - 30 s soak (writers 4, scopes 2): committed 4794, delivered 4794, pending 0, lost 0, drained true, max_backlog_seen 879 (cap 800), wall ~34 s
+- 300 s soak (writers 4, scopes 2): committed 36930, delivered 36930, pending 0, lost 0, drained true, max_backlog_seen 903 (cap 800), ok true
 - Sibling pins: `ci-sibling-shas.json` (update with `node tools/update-ci-sibling-shas.mjs` after sibling pushes)
-- First green run: _open until the owner records the Actions link and wall minutes_
+- First green run: https://github.com/stallforge/runtime/actions/runs/47204837029 , ~3.3 minutes wall (push `7b464a5`, all jobs including `ci-ok` success)
+- Branch protection: `ci-ok` is the only required status check on `main` (PR + 1 review) and `active-dev`
