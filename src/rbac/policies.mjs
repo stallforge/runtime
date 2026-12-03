@@ -6,6 +6,7 @@ import { parsePolicy, SUPERUSER_ROLE } from './policy.mjs';
 export const CORE_POLICIES = Object.freeze([
   'system:read',
   'system:maintenance',
+  'system:migrate',
   'metrics:read',
   'role:read',
   'role:write',

@@ -32,6 +32,7 @@ import { createRbac } from '../rbac/index.mjs';
 import { isFirstInstall, resolveKeyring } from '../secrets/keyring.mjs';
 import { createVault } from '../secrets/vault.mjs';
 import { createSettings } from '../settings/settings.mjs';
+import { createDatabaseRoutes } from '../setup/database.routes.mjs';
 import { createSetup } from '../setup/setup.mjs';
 import { routes as setupRoutes } from '../setup/setup.routes.mjs';
 import { createStageState } from '../setup/stage.mjs';
@@ -49,7 +50,7 @@ import { registerRoutes } from './stage-routes.mjs';
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const SYSTEM = Object.freeze({ type: 'system' });
-const KERNEL_POLICIES = Object.freeze(['plugin:install']);
+const KERNEL_POLICIES = Object.freeze(['plugin:install', 'system:migrate']);
 
 export async function createKernel(options = {}) {
   const {
@@ -176,6 +177,9 @@ export async function createKernel(options = {}) {
     let maintenance = null;
     const activationRoutes = createActivationRoutes(() => ({ activation }));
     const maintenanceRoutes = createMaintenanceRoutes(() => ({ maintenance }));
+    /** @type {any} */
+    let kernelRef = null;
+    const databaseRoutes = createDatabaseRoutes(() => kernelRef);
 
     async function buildApp(state = {}) {
       const layer = createRouteLayer({
@@ -193,7 +197,14 @@ export async function createKernel(options = {}) {
         requestScope: services.requestScope,
         services: { auth, setup, readiness, metricsToken: tokenMatcher(config.metricsToken) },
       });
-      registerRoutes(layer, [...coreRoutes, ...authRoutes, ...setupRoutes, ...activationRoutes, ...maintenanceRoutes]);
+      registerRoutes(layer, [
+        ...coreRoutes,
+        ...authRoutes,
+        ...setupRoutes,
+        ...activationRoutes,
+        ...maintenanceRoutes,
+        ...databaseRoutes,
+      ]);
       registerRoutes(layer, loader?.appRoutes?.(state) ?? []);
       return { layer, routeCount: layer.routes().length };
     }
@@ -388,7 +399,7 @@ export async function createKernel(options = {}) {
       }
     }
 
-    return Object.freeze({
+    const kernel = Object.freeze({
       config,
       logger,
       store,
@@ -423,6 +434,8 @@ export async function createKernel(options = {}) {
         return address;
       },
     });
+    kernelRef = kernel;
+    return kernel;
   } catch (error) {
     await lifecycle.shutdown('boot_failed').catch(() => {});
     throw error;
