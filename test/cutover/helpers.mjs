@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Shared cutover test helpers: seeded SQLite system store and a scratch PostgreSQL target.
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';

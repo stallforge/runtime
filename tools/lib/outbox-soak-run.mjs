@@ -12,7 +12,7 @@ async function pump(relay, stop) {
   }
 }
 
-export async function runSoak({ seconds, writers, scopes, drainMs }) {
+export async function runSoak({ seconds, writers, scopes, drainMs = undefined }) {
   const slot = await openSlot();
   const database = await scratchDatabase(slot);
   const { store } = await prepareProviderStore({

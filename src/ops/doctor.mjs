@@ -174,8 +174,12 @@ function safeDbMessage(text) {
 /**
  * Five postgres facts when the boot record says the active database is PostgreSQL.
  * On SQLite every id is reported not applicable. Never writes; short timeout.
+ * @param {any} config
+ * @param {any} store
+ * @param {any[]} out
+ * @param {{ imageDir?: string | null, timeoutMs?: number }} [options]
  */
-export async function checkDatabasePostgres(config, store, out, { imageDir, timeoutMs = 5_000 } = {}) {
+export async function checkDatabasePostgres(config, store, out, { imageDir = null, timeoutMs = 5_000 } = {}) {
   const na = (id, why) => out.push(line(id, 'ok', `not applicable: ${why}`));
   if (store === null) {
     for (const id of PG_CHECK_IDS) na(id, 'no system store yet');
@@ -192,6 +196,7 @@ export async function checkDatabasePostgres(config, store, out, { imageDir, time
     for (const id of PG_CHECK_IDS) na(id, 'active database is not PostgreSQL');
     return;
   }
+  /** @type {any} */
   let boot = null;
   try {
     const row = await readConnection(store, 'active');
@@ -209,8 +214,14 @@ export async function checkDatabasePostgres(config, store, out, { imageDir, time
     const connection = openConnection({ keyring, sealed: row.sealed });
     const pinsRead = readImagePins(defaultImagePinsFile());
     const pins = pinsRead?.pins ?? null;
+    const resolvedImageDir = imageDir ?? defaultImageDir();
+    if (typeof resolvedImageDir !== 'string' || resolvedImageDir === '') {
+      out.push(line('database-reachable', 'fail', 'the database plugin image directory is missing'));
+      for (const id of PG_CHECK_IDS.slice(1)) out.push(line(id, 'fail', 'no image directory to check'));
+      return;
+    }
     boot = await createBootCall({
-      imageDir: imageDir ?? defaultImageDir(),
+      imageDir: resolvedImageDir,
       pins: null,
       plugin: row.plugin ?? 'database-postgres',
     });

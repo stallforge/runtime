@@ -26,14 +26,19 @@ export function statementsOf(text) {
     .filter(Boolean);
 }
 
-/** @returns {{ rule: string, statement: string }[]} */
-export function lintSql(text, { markerOk = () => false } = {}) {
+/**
+ * @param {string} text
+ * @param {{ markerOk?: (id: string) => boolean }} [options]
+ * @returns {{ rule: string, statement: string }[]}
+ */
+export function lintSql(text, { markerOk = (_id) => false } = {}) {
   const found = [];
   const marker = MARKER.exec(text);
   if (marker && !markerOk(marker[1])) found.push({ rule: 'bad_contract_marker', statement: marker[1] });
   const contract = marker !== null && markerOk(marker[1]);
   for (const s of statementsOf(text)) {
     const clauses = /\badd column\b/.test(s) ? s.split(/,\s*(?=add\b)/) : [s];
+    /** @type {string | null} */
     let rule = null;
     if (/^drop (table|index|type|view|schema|sequence|function)\b/.test(s) || /\bdrop (column|constraint)\b/.test(s))
       rule = 'drop';
@@ -130,7 +135,10 @@ export function runN1({ root = ROOT, tag = previousTag(root), env = process.env 
     const prep = run('node', ['tools/n1-prepare.mjs', '--out', out], prev);
     if (prep.status !== 0)
       return { status: 'fail', previous_tag: tag, skipped_reason: 'previous release could not make its database' };
-    envFile = JSON.parse(prep.stdout.trim().split('\n').pop()).env_file;
+    const lastLine = prep.stdout.trim().split('\n').at(-1);
+    if (lastLine === undefined)
+      return { status: 'fail', previous_tag: tag, skipped_reason: 'previous release prepare produced no output' };
+    envFile = JSON.parse(lastLine).env_file;
     const cfg = { ...env, ...parseEnvFile(envFile) };
     const mig = run('node', ['src/main.mjs', 'migrate'], root, cfg);
     if (mig.status !== 0)

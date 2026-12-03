@@ -5,3 +5,7 @@ export function validateManifestText(text: string): {
   details?: any;
 };
 export const SLOTS: { slots: any[] };
+export const MIGRATION_TIMEOUTS: {
+  lock: { default: number; max: number };
+  statement: { default: number; max: number };
+};

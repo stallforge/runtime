@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Test support: the built database plugin bundle over a real PostgreSQL server.
 //   PG_PLUGIN_BUNDLE      path of the built single-file bundle
 //   PG_TEST_URL           a superuser connection to a server where tests may create and drop scratch databases
