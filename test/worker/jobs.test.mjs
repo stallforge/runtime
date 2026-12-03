@@ -112,6 +112,10 @@ test('jobs run once per tick across api and workers; worker mode keeps jobs off 
   assert.ok(largestGapMs <= 2500, `largest gap ${largestGapMs}ms exceeded two ticks`);
   t.diagnostic(`largest job gap after stop: ${largestGapMs}ms`);
 
+  // Stop the remaining worker before the test ends so freshTarget's DROP DATABASE
+  // does not FORCE-terminate live pools (57P01 after asserts on slow CI).
+  onlyWorkers.worker.requestShutdown();
+  await onlyWorkers.worker.stop();
   await apiWorker.stop();
 });
 

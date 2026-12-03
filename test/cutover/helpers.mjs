@@ -304,8 +304,9 @@ export async function freshTarget(t) {
     const cleaner = await openSlot();
     try {
       let soft = false;
-      for (let attempt = 0; attempt < 10 && !soft; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
+      // pool.end() can return before Postgres releases backends; wait longer on busy CI.
+      for (let attempt = 0; attempt < 25 && !soft; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
         soft = await cleaner
           .call('query', {
             connection: admin,
