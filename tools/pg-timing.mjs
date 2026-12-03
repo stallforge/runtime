@@ -54,12 +54,14 @@ export function budgetFromMs(ms) {
 function parseList(args, flag) {
   const at = args.indexOf(flag);
   if (at < 0) return [];
-  return (args[at + 1] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  return (args[at + 1] ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
-function listFiles({ worker = false, files } = {}) {
-  if (files?.length) return files;
-  const listed = spawnSync(process.execPath, ['tools/list-pg-tests.mjs', ...(worker ? ['--worker'] : [])], {
+function listGroups() {
+  const listed = spawnSync(process.execPath, ['tools/list-pg-tests.mjs', '--json'], {
     cwd: root,
     encoding: 'utf8',
   });
@@ -67,7 +69,14 @@ function listFiles({ worker = false, files } = {}) {
     process.stderr.write(listed.stderr || listed.stdout);
     process.exit(listed.status ?? 1);
   }
-  return listed.stdout.trim().split(/\s+/).filter(Boolean);
+  return JSON.parse(listed.stdout);
+}
+
+function listFiles({ worker = false, files } = {}) {
+  if (files?.length) return files;
+  const groups = listGroups();
+  if (worker) return groups.worker;
+  return [...groups.parallel, ...groups.serial];
 }
 
 export function runFile(file, { timingDir }) {
@@ -201,21 +210,39 @@ async function main() {
     };
     fs.mkdirSync(path.dirname(budgetPath), { recursive: true });
     fs.writeFileSync(budgetPath, `${JSON.stringify(budgets, null, 2)}\n`);
-    console.log(`wrote budgets for ${report.files.length} measured files (+ recorded skips) to ${path.relative(root, budgetPath)}`);
+    console.log(
+      `wrote budgets for ${report.files.length} measured files (+ recorded skips) to ${path.relative(root, budgetPath)}`,
+    );
     return;
   }
 
-  const listed = filesArg.length ? filesArg : listFiles({ worker });
-  const files = listed.filter((f) => !skip.has(f));
-  if (files.length === 0) {
-    console.error('no files left to time after --skip');
-    process.exit(2);
-  }
   const timingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-timing-'));
   const startedAt = new Date().toISOString();
   const t0 = Date.now();
-  console.error(`timing ${files.length} files (skipped: ${[...skip].join(', ') || 'none'}) concurrency=${concurrency}`);
-  const results = await mapPool(files, concurrency, (file) => runFile(file, { timingDir }));
+  let results;
+  if (filesArg.length || worker) {
+    const listed = filesArg.length ? filesArg : listFiles({ worker });
+    const files = listed.filter((f) => !skip.has(f));
+    if (files.length === 0) {
+      console.error('no files left to time after --skip');
+      process.exit(2);
+    }
+    console.error(
+      `timing ${files.length} files (skipped: ${[...skip].join(', ') || 'none'}) concurrency=${concurrency}`,
+    );
+    results = await mapPool(files, concurrency, (file) => runFile(file, { timingDir }));
+  } else {
+    // Parallel group first (honour --concurrency), then serial at concurrency 1.
+    const groups = listGroups();
+    const parallel = groups.parallel.filter((f) => !skip.has(f));
+    const serial = groups.serial.filter((f) => !skip.has(f));
+    console.error(
+      `timing parallel=${parallel.length} serial=${serial.length} (skipped: ${[...skip].join(', ') || 'none'}) concurrency=${concurrency}`,
+    );
+    const parallelResults = await mapPool(parallel, concurrency, (file) => runFile(file, { timingDir }));
+    const serialResults = await mapPool(serial, 1, (file) => runFile(file, { timingDir }));
+    results = [...parallelResults, ...serialResults];
+  }
   const totalMs = Date.now() - t0;
   // When running the worker list after main, merge into one report so budgets cover both.
   const previous =

@@ -15,16 +15,32 @@ const fromAt = args.indexOf('--from');
 const from = fromAt >= 0 ? args[fromAt + 1] : null;
 const logPath = path.resolve(process.env.TEST_PG_LOG ?? '/tmp/test-pg-live.log');
 
-const listed = spawnSync(process.execPath, ['tools/list-pg-tests.mjs', ...(worker ? ['--worker'] : [])], {
-  cwd: root,
-  encoding: 'utf8',
-  env: process.env,
-});
-if (listed.status !== 0) {
-  process.stderr.write(listed.stderr || listed.stdout);
-  process.exit(listed.status ?? 1);
+let files;
+if (worker) {
+  const listed = spawnSync(process.execPath, ['tools/list-pg-tests.mjs', '--worker'], {
+    cwd: root,
+    encoding: 'utf8',
+    env: process.env,
+  });
+  if (listed.status !== 0) {
+    process.stderr.write(listed.stderr || listed.stdout);
+    process.exit(listed.status ?? 1);
+  }
+  files = listed.stdout.trim().split(/\s+/).filter(Boolean);
+} else {
+  const listed = spawnSync(process.execPath, ['tools/list-pg-tests.mjs', '--json'], {
+    cwd: root,
+    encoding: 'utf8',
+    env: process.env,
+  });
+  if (listed.status !== 0) {
+    process.stderr.write(listed.stderr || listed.stdout);
+    process.exit(listed.status ?? 1);
+  }
+  const groups = JSON.parse(listed.stdout);
+  // Parallel group first, then serial — same order as the main runner.
+  files = [...groups.parallel, ...groups.serial];
 }
-let files = listed.stdout.trim().split(/\s+/).filter(Boolean);
 if (from) {
   const at = files.findIndex((file) => file.includes(from));
   if (at < 0) {

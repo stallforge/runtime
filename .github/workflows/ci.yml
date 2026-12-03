@@ -113,6 +113,7 @@ jobs:
           - 5432:5432
         options: >-
           --shm-size=512mb
+          --tmpfs /var/lib/postgresql
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
           --health-timeout 5s
@@ -127,6 +128,23 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Print PostgreSQL version
         run: psql "postgres://postgres@127.0.0.1:5432/postgres" -c "SELECT version()"
+      - name: Apply test-only Postgres settings
+        run: |
+          # Durability off and a higher connection cap for the test service only.
+          psql "postgres://postgres@127.0.0.1:5432/postgres" -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER SYSTEM SET fsync = off;
+          ALTER SYSTEM SET synchronous_commit = off;
+          ALTER SYSTEM SET full_page_writes = off;
+          ALTER SYSTEM SET max_connections = 300;
+          ALTER SYSTEM SET shared_buffers = '256MB';
+          SQL
+          docker restart ${{ job.services.postgres.id }}
+          for i in $(seq 1 30); do
+            if psql "postgres://postgres@127.0.0.1:5432/postgres" -c "SELECT 1" >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          psql "postgres://postgres@127.0.0.1:5432/postgres" -c "SHOW fsync"
+          psql "postgres://postgres@127.0.0.1:5432/postgres" -c "SHOW max_connections"
       - name: Check out the sibling repositories at their working-branch heads
         env:
           READ_TOKEN: ${{ secrets.CROSS_REPO_READ_TOKEN || github.token }}
@@ -172,6 +190,7 @@ jobs:
           - 5432:5432
         options: >-
           --shm-size=512mb
+          --tmpfs /var/lib/postgresql
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
           --health-timeout 5s
@@ -184,6 +203,22 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26.13.0"
+      - name: Apply test-only Postgres settings
+        run: |
+          psql "postgres://postgres@127.0.0.1:5432/postgres" -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER SYSTEM SET fsync = off;
+          ALTER SYSTEM SET synchronous_commit = off;
+          ALTER SYSTEM SET full_page_writes = off;
+          ALTER SYSTEM SET max_connections = 300;
+          ALTER SYSTEM SET shared_buffers = '256MB';
+          SQL
+          docker restart ${{ job.services.postgres.id }}
+          for i in $(seq 1 30); do
+            if psql "postgres://postgres@127.0.0.1:5432/postgres" -c "SELECT 1" >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          psql "postgres://postgres@127.0.0.1:5432/postgres" -c "SHOW fsync"
+          psql "postgres://postgres@127.0.0.1:5432/postgres" -c "SHOW max_connections"
       - name: Check out the sibling repositories at their working-branch heads
         env:
           READ_TOKEN: ${{ secrets.CROSS_REPO_READ_TOKEN || github.token }}

@@ -2,23 +2,26 @@
 /**
  * Lists test files for `npm run test:pg`.
  *
- * Whitelist only suites that need a live PostgreSQL server. The previous
- * "run everything" approach overloaded one shared CI service (FORCE drops +
- * process pools → 57P01) after a long conformance pass. Suites already covered
- * by dedicated jobs (soak, crash, two-tenant) stay out. Worker suites run via
- * `test:pg:worker` so they get a short, isolated process on CI.
+ * Whitelist only suites that need a live PostgreSQL server. Parallel files share
+ * one Node process; serial files run after, concurrency 1. Worker suites run via
+ * `test:pg:worker`.
+ *
+ * Group evidence (markers → serial): process.env mutation of PG_* that other files
+ * read; long-running conformance that dominates wall time and opens many connections.
+ * Everything else is parallel (scratch DBs are pid/random-suffixed; advisory locks
+ * are database-scoped; workers stay in the worker list).
  */
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-/** Ordered: data-plane first, heavy conformance last. */
-const FILES = [
+/** Files safe to run together under --test-concurrency > 1. */
+const PARALLEL = [
   'test/data/pg-backend.test.mjs',
   'test/data/pg-tracer.test.mjs',
   'test/database/active.test.mjs',
   'test/database/contract.test.mjs',
   'test/database/migrate-pg.test.mjs',
-  'test/database/provider-contract.test.mjs',
   'test/database/tracer.test.mjs',
   'test/tenancy/attacks.test.mjs',
   'test/tenancy/default-scope.test.mjs',
@@ -51,8 +54,10 @@ const FILES = [
   'test/cutover/tracer.test.mjs',
   'test/kernel/boot-postgres.test.mjs',
   'test/kernel/cutover-kernel.test.mjs',
-  'test/conformance-pg.test.mjs',
 ];
+
+/** Files that must run alone (env mutation or dominate/isolate). */
+const SERIAL = ['test/database/provider-contract.test.mjs', 'test/conformance-pg.test.mjs'];
 
 const WORKER_FILES = [
   'test/ops/healthcheck-worker.test.mjs',
@@ -66,11 +71,51 @@ const WORKER_FILES = [
   'test/worker/tracer.test.mjs',
 ];
 
-const mode = process.argv.includes('--worker') ? 'worker' : 'main';
-const list = mode === 'worker' ? WORKER_FILES : FILES;
-const missing = list.filter((file) => !existsSync(join(process.cwd(), file)));
-if (missing.length > 0) {
-  console.error(`list-pg-tests: missing ${missing.join(', ')}`);
-  process.exit(1);
+/** Main list length (parallel + serial); grouping test locks this. */
+export const MAIN_FILE_COUNT = 39;
+
+export const LISTS = { parallel: PARALLEL, serial: SERIAL, worker: WORKER_FILES };
+
+function assertPresent(list, label) {
+  const missing = list.filter((file) => !existsSync(join(process.cwd(), file)));
+  if (missing.length > 0) {
+    console.error(`list-pg-tests (${label}): missing ${missing.join(', ')}`);
+    process.exit(1);
+  }
 }
-process.stdout.write(list.join(' '));
+
+function main() {
+  const args = process.argv.slice(2);
+  const asJson = args.includes('--json');
+  const worker = args.includes('--worker');
+  const groupAt = args.indexOf('--group');
+  const group = groupAt >= 0 ? args[groupAt + 1] : null;
+  const lists = LISTS;
+  const allMain = [...PARALLEL, ...SERIAL];
+
+  if (asJson) {
+    assertPresent(PARALLEL, 'parallel');
+    assertPresent(SERIAL, 'serial');
+    assertPresent(WORKER_FILES, 'worker');
+    process.stdout.write(`${JSON.stringify(lists)}\n`);
+    return;
+  }
+
+  if (worker) {
+    assertPresent(WORKER_FILES, 'worker');
+    process.stdout.write(WORKER_FILES.join(' '));
+    return;
+  }
+
+  if (group === 'parallel' || group === 'serial') {
+    assertPresent(lists[group], group);
+    process.stdout.write(lists[group].join(' '));
+    return;
+  }
+
+  assertPresent(allMain, 'main');
+  process.stdout.write(allMain.join(' '));
+}
+
+const runningAsCli = process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+if (runningAsCli) main();

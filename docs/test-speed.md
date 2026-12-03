@@ -69,6 +69,28 @@ Recorded prior full suite (owner-approved, not re-run here): `npm run test:pg` w
 
 Measured files (47, excluding recorded conformance): sum of per-file walls **870 125 ms**, **166** tests, **129** databases created, **0** clones. Budgets in `test/pg-budgets.json` are `ceil(ms * 1.5 / 1000) * 1000` per measured file, plus the recorded conformance entry.
 
+## Groups
+
+| file | markers found | group | reason |
+|------|---------------|-------|--------|
+| test/database/provider-contract.test.mjs | deletes/sets `PG_PLUGIN_BUNDLE`, `PG_TEST_URL`, `PG_REQUIRED` | serial | shared process env mutation |
+| test/conformance-pg.test.mjs | deletes/sets PG_* env; ~27.6 min recorded; many connections | serial | env mutation and dominates wall time |
+| all other main list files (37) | scratch DBs with random/pid suffix; advisory locks DB-scoped | parallel | no cluster-wide or shared-env markers |
+| worker list (9) | real processes and freePort() | worker | run via `test:pg:worker`, concurrency 1 by default |
+
+## Test-only Postgres settings
+
+Used by the `postgres-test` compose profile (`docker compose --profile postgres-test up`) and by the CI Postgres / Postgres-worker jobs. **Never for production.**
+
+| setting | value | why safe for tests |
+|---------|-------|--------------------|
+| fsync | off | scratch databases are thrown away; a crash only loses test data |
+| synchronous_commit | off | same |
+| full_page_writes | off | same |
+| max_connections | 300 | parallel files need headroom |
+| shared_buffers | 256MB | keeps the small test working set in memory |
+| data directory | tmpfs / in-memory | test service only; production `postgres` volume untouched |
+
 ## After
 
 Filled when the speed work finishes.
