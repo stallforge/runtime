@@ -42,6 +42,10 @@ test('merge logic: missing group, id mismatch, status mismatch, skip reason, equ
 });
 
 test('merged postgres group files match the sqlite host over the full list', { timeout: 600_000 }, async (t) => {
+  if (process.env.CONFORMANCE_MERGE !== '1') {
+    t.skip('not run: set CONFORMANCE_MERGE=1 after the group suite (postgres test runner)');
+    return;
+  }
   const env = pgEnv();
   if (!env.ok) {
     t.skip(env.reason);

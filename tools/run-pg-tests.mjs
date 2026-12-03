@@ -149,7 +149,17 @@ async function main() {
       console.error('pg-tests: conformance groups failed');
       failed = true;
     }
-    const serialCode = await runGroup('serial', lists.serial, 1);
+    // Merge compares group files written above; signal the merge test to run.
+    const serialCode = await new Promise((resolve) => {
+      const files = lists.serial;
+      console.error(`pg-tests serial: ${files.length} files concurrency=1`);
+      const child = spawn(process.execPath, ['--test', '--test-concurrency=1', ...files], {
+        cwd: root,
+        env: { ...process.env, PG_REQUIRED: '1', CONFORMANCE_MERGE: '1' },
+        stdio: 'inherit',
+      });
+      child.on('exit', (code) => resolve(code ?? 1));
+    });
     if (serialCode !== 0) {
       console.error('pg-tests: serial group failed');
       failed = true;
