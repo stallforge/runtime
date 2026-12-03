@@ -89,30 +89,24 @@ test('tracer: one conformance group runs end to end on the PostgreSQL kernel', {
 });
 
 for (const group of CONFORMANCE_GROUPS) {
-  test(
-    `parity: ${group} matches on sqlite and postgres`,
-    { timeout: 1_200_000 },
-    async (t) => {
-      const env = pgEnv();
-      if (!env.ok) {
-        t.skip(env.reason);
-        return;
-      }
-      const started = Date.now();
-      const sqliteStarted = Date.now();
-      const sqlite = await runHostConformance(createKernelAdapter(), { only: [group] });
-      const sqliteMs = Date.now() - sqliteStarted;
-      const postgresStarted = Date.now();
-      const postgres = await runHostConformance(createPgKernelAdapter(), { only: [group] });
-      const postgresMs = Date.now() - postgresStarted;
-      const totalMs = Date.now() - started;
-      const caseLines = postgres.results
-        .map((item) => `${item.id}:${item.status}:${item.ms ?? '?'}ms`)
-        .join(',');
-      logTiming(`parity/${group}`, totalMs, `sqlite=${sqliteMs}ms postgres=${postgresMs}ms cases=${caseLines}`);
-      assertGroupParity(group, sqlite, postgres);
-    },
-  );
+  test(`parity: ${group} matches on sqlite and postgres`, { timeout: 1_200_000 }, async (t) => {
+    const env = pgEnv();
+    if (!env.ok) {
+      t.skip(env.reason);
+      return;
+    }
+    const started = Date.now();
+    const sqliteStarted = Date.now();
+    const sqlite = await runHostConformance(createKernelAdapter(), { only: [group] });
+    const sqliteMs = Date.now() - sqliteStarted;
+    const postgresStarted = Date.now();
+    const postgres = await runHostConformance(createPgKernelAdapter(), { only: [group] });
+    const postgresMs = Date.now() - postgresStarted;
+    const totalMs = Date.now() - started;
+    const caseLines = postgres.results.map((item) => `${item.id}:${item.status}:${item.ms ?? '?'}ms`).join(',');
+    logTiming(`parity/${group}`, totalMs, `sqlite=${sqliteMs}ms postgres=${postgresMs}ms cases=${caseLines}`);
+    assertGroupParity(group, sqlite, postgres);
+  });
 }
 
 test('negative control: a postgres adapter that hides audit rows fails the capability group', {
