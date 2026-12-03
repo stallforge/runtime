@@ -24,6 +24,9 @@ import { openSlot, pgAvailable, scratchDatabase, skipPg } from '../database/pg-s
 
 export { pgAvailable, skipPg };
 
+/** @type {WeakMap<object, Array<() => void | Promise<void>>>} */
+const testCleanups = new WeakMap();
+
 /**
  * node:test runs `t.after` hooks in registration order (FIFO). Push cleanups here so
  * they run LIFO: worker/pool stops registered later run before earlier DROP DATABASE.
@@ -31,12 +34,14 @@ export { pgAvailable, skipPg };
  * @param {() => void | Promise<void>} fn
  */
 export function registerTestCleanup(t, fn) {
-  if (!t.__stallforgeCleanups) {
-    t.__stallforgeCleanups = [];
+  let stack = testCleanups.get(t);
+  if (!stack) {
+    stack = [];
+    testCleanups.set(t, stack);
     t.after(async () => {
-      const stack = t.__stallforgeCleanups ?? [];
-      t.__stallforgeCleanups = null;
-      for (const cleanup of [...stack].reverse()) {
+      const list = testCleanups.get(t) ?? [];
+      testCleanups.delete(t);
+      for (const cleanup of [...list].reverse()) {
         try {
           await cleanup();
         } catch {
@@ -45,7 +50,7 @@ export function registerTestCleanup(t, fn) {
       }
     });
   }
-  t.__stallforgeCleanups.push(fn);
+  stack.push(fn);
 }
 
 const PLUGIN = 'database-postgres';
