@@ -22,6 +22,7 @@ function parseArgs(argv) {
 
 function readEnvFile(file) {
   const text = fs.readFileSync(file, 'utf8');
+  /** @type {Record<string, string>} */
   const env = {};
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -227,7 +228,8 @@ async function main() {
     }
     process.exit(failed ? 1 : 0);
   } catch (error) {
-    const message = redact(error?.message ?? String(error), secrets);
+    const err = /** @type {{ message?: string }} */ (error);
+    const message = redact(err?.message ?? String(error), secrets);
     if (args.json) console.log(JSON.stringify({ result: 'FAIL', error: message, steps }, null, 2));
     else {
       console.error(message);
