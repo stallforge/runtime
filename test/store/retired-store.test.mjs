@@ -40,10 +40,7 @@ test('every writing method of a retired store rejects', async () => {
     (error) => error instanceof StoreError && error.code === 'store_retired',
   );
   await assert.rejects(
-    () =>
-      store.transaction((tx) =>
-        tx.run(`UPDATE audit_log SET id = id WHERE id = 'missing'`),
-      ),
+    () => store.transaction((tx) => tx.run(`UPDATE audit_log SET id = id WHERE id = 'missing'`)),
     (error) => error instanceof StoreError && error.code === 'store_retired',
   );
   await assert.rejects(

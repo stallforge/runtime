@@ -169,10 +169,9 @@ test('stale runners cannot complete or fail a reclaimed row', async (t) => {
   assert.equal(second.claimed_by, 'runner-two');
 
   await outbox.complete(scope, id, 'runner-one');
-  const afterStaleComplete = await store.get(
-    'SELECT status, attempts, claimed_by FROM event_outbox WHERE id = ?',
-    [id],
-  );
+  const afterStaleComplete = await store.get('SELECT status, attempts, claimed_by FROM event_outbox WHERE id = ?', [
+    id,
+  ]);
   assert.equal(afterStaleComplete.status, 'pending');
   assert.equal(afterStaleComplete.claimed_by, 'runner-two');
   assert.equal(Number(afterStaleComplete.attempts), 0);
@@ -180,10 +179,7 @@ test('stale runners cannot complete or fail a reclaimed row', async (t) => {
   const lost = await outbox.fail(scope, first, 'handler_failed', 'runner-one');
   assert.equal(lost.lost, true);
   assert.equal(lost.dead, false);
-  const afterStaleFail = await store.get(
-    'SELECT status, attempts, claimed_by FROM event_outbox WHERE id = ?',
-    [id],
-  );
+  const afterStaleFail = await store.get('SELECT status, attempts, claimed_by FROM event_outbox WHERE id = ?', [id]);
   assert.equal(afterStaleFail.status, 'pending');
   assert.equal(afterStaleFail.claimed_by, 'runner-two');
   assert.equal(Number(afterStaleFail.attempts), 0);
@@ -218,10 +214,7 @@ test('remember is per subscriber and conflict-safe', async (t) => {
     scopes: async () => [scope],
   });
   await relay.tick();
-  const rows = await store.all(
-    'SELECT subscriber FROM processed_events WHERE event_id = ? ORDER BY subscriber',
-    [id],
-  );
+  const rows = await store.all('SELECT subscriber FROM processed_events WHERE event_id = ? ORDER BY subscriber', [id]);
   assert.deepEqual(
     rows.map((row) => row.subscriber),
     ['a', 'b'],
@@ -238,10 +231,7 @@ test('remember is per subscriber and conflict-safe', async (t) => {
     return { delivered: ['a', 'c'], failed: [] };
   };
   await relay.tick();
-  const again = await store.all(
-    'SELECT subscriber FROM processed_events WHERE event_id = ? ORDER BY subscriber',
-    [id],
-  );
+  const again = await store.all('SELECT subscriber FROM processed_events WHERE event_id = ? ORDER BY subscriber', [id]);
   assert.deepEqual(
     again.map((row) => row.subscriber),
     ['a', 'b', 'c'],

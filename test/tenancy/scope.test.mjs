@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PLATFORM_SCOPE, TenancyError, normalizeScope, toSlotScope } from '../../src/tenancy/scope.mjs';
+import { normalizeScope, PLATFORM_SCOPE, TenancyError, toSlotScope } from '../../src/tenancy/scope.mjs';
 
 test('normalizeScope reserves the platform tenant id for callers', () => {
   assert.equal(normalizeScope({ tenant: null, store: null }), PLATFORM_SCOPE);

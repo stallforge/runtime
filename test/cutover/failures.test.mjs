@@ -195,7 +195,9 @@ test('after-flip failures keep the postgres target and roll forward', { skip: sk
       } else {
         assert.ok(outcome.error instanceof CutoverError);
         assert.notEqual(outcome.error.code, 'copy_failed');
-        assert.ok(['activation_failed', 'busy'].includes(outcome.error.code) || outcome.error.code !== 'target_not_empty');
+        assert.ok(
+          ['activation_failed', 'busy'].includes(outcome.error.code) || outcome.error.code !== 'target_not_empty',
+        );
       }
     });
   }

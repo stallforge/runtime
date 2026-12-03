@@ -38,11 +38,13 @@ export function createSharedCache({
     for (const row of rows) {
       if (seen.has(row.id)) continue;
       const at = Date.parse(row.created_at);
+      // Apply before recording the cursor so a failed delete is retried on the next poll.
+      if (row.origin !== instanceId) {
+        if (row.kind === 'key') await cache.delete({ key: row.cache_key });
+        else await cache.clear(row.kind === 'all' ? {} : { prefix: row.cache_key });
+      }
       seen.set(row.id, at);
       cursor = Math.max(cursor, at);
-      if (row.origin === instanceId) continue;
-      if (row.kind === 'key') await cache.delete({ key: row.cache_key });
-      else await cache.clear(row.kind === 'all' ? {} : { prefix: row.cache_key });
     }
     for (const [id, at] of seen) if (at < cursor - overlapMs) seen.delete(id);
     lastOk = clock().getTime();

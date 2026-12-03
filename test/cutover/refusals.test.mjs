@@ -108,7 +108,9 @@ test('non-empty target with a foreign table is refused and the foreign row survi
   const kept = await owner.ownerStore.get(`SELECT id FROM foreign_keep WHERE id = 'keep-1'`);
   assert.equal(kept?.id, 'keep-1');
   const ledger = await owner.ownerStore
-    .all(`SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'cutover_ledger'`)
+    .all(
+      `SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'cutover_ledger'`,
+    )
     .catch(() => []);
   assert.equal(ledger.length, 0);
 });

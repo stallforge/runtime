@@ -100,7 +100,10 @@ test('readMarker rethrows permission errors and returns null for a missing ledge
     }
     return owner.ownerCall(handler, input);
   };
-  await assert.rejects(() => readMarker(denied), (error) => error?.code === '42501');
+  await assert.rejects(
+    () => readMarker(denied),
+    (error) => error?.code === '42501',
+  );
 
   await bootstrapMarker(owner.ownerCall, { migrationId: 'm-read' });
   const present = await readMarker(owner.ownerCall, { migrationId: 'm-read' });

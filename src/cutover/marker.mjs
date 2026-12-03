@@ -40,7 +40,7 @@ const now = () => new Date().toISOString();
 
 /** Reject names that cannot be safely quoted as PostgreSQL identifiers. */
 export function quoteIdent(name) {
-  if (typeof name !== 'string' || name.length === 0 || /["\u0000]/.test(name)) {
+  if (typeof name !== 'string' || name.length === 0 || name.includes('"') || name.includes('\0')) {
     throw new CutoverError('bad_ident', 'an identifier cannot be quoted safely', { name });
   }
   return `"${name}"`;
@@ -226,7 +226,7 @@ export async function dropTarget(ownerCall, { migrationId, onTableDropped = asyn
       await onTableDropped(row.name);
     } else if (row.kind === 'function') {
       // Function names are stored as oid::regprocedure text (already typed signatures).
-      if (typeof row.name !== 'string' || row.name.length === 0 || /["\u0000]/.test(row.name)) {
+      if (typeof row.name !== 'string' || row.name.length === 0 || row.name.includes('"') || row.name.includes('\0')) {
         throw new CutoverError('bad_ident', 'a function signature cannot be dropped safely', { name: row.name });
       }
       await ownerCall('query', {
