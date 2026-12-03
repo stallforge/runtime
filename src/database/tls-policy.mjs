@@ -32,7 +32,9 @@ function parseUrl(field, value) {
 const certificates = (pem) => String(pem).match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? [];
 
 export function fingerprintOf(pem) {
-  return new X509Certificate(certificates(pem)[0]).fingerprint256;
+  const first = certificates(pem)[0];
+  if (first === undefined) throw bad('ca_pem', 'no_certificate', 'paste 1 to 10 PEM certificates');
+  return new X509Certificate(first).fingerprint256;
 }
 
 export function validateConnectionInput(input) {

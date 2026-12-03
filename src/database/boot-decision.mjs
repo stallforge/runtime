@@ -1,4 +1,14 @@
 // Pure boot table: the caller gathers the facts.
+/**
+ * @param {{
+ *   firstInstall: boolean,
+ *   connectionFile?: boolean,
+ *   fileTargetGeneration?: number | null,
+ *   record?: { provider: string, state: string } | null,
+ *   candidate?: boolean,
+ *   activeReachable?: boolean,
+ * }} input
+ */
 export function decideBoot({
   firstInstall,
   connectionFile = false,
