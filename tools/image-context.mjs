@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SKIP = new Set(['node_modules', '.git', '.github', '.husky', '.cursor', '.local', '.image-context', '.env']);
-const RUNTIME_ITEMS = ['package.json', 'package-lock.json', 'src', 'migrations', 'plugins'];
+const RUNTIME_ITEMS = ['package.json', 'package-lock.json', 'image-plugins.json', 'src', 'migrations', 'plugins'];
 const copyTree = (from, to) =>
   fs.cpSync(from, to, { recursive: true, filter: (source) => !SKIP.has(path.basename(source)) });
 
