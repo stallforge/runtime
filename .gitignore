@@ -16,3 +16,4 @@ master.key
 .trail/
 graft/
 .secrets/
+test-results/

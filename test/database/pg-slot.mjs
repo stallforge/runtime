@@ -6,6 +6,7 @@
 // A missing variable skips the PostgreSQL tests; they are then reported as not run with the reason.
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createProviderStore } from '../../src/database/provider.mjs';
 
@@ -24,6 +25,34 @@ export const skipPg = pgAvailable.ok ? false : `not run: ${pgAvailable.reason}`;
 export const skipPooled = pooledAvailable ? false : 'not run: PG_TEST_POOLED_URL is not set';
 
 let instances = 0;
+let createdDatabases = 0;
+let clonedDatabases = 0;
+
+export const dbCounters = () => ({ created: createdDatabases, cloned: clonedDatabases });
+export const noteClonedDatabase = () => {
+  clonedDatabases += 1;
+};
+
+if (process.env.PG_TIMING_FILE) {
+  process.on('exit', () => {
+    try {
+      const file = pathFromArgv(process.argv[1]);
+      fs.appendFileSync(
+        process.env.PG_TIMING_FILE,
+        `${JSON.stringify({ file, created: createdDatabases, cloned: clonedDatabases })}\n`,
+      );
+    } catch {
+      /* timing is best-effort */
+    }
+  });
+}
+
+function pathFromArgv(entry) {
+  if (!entry) return '';
+  const root = process.cwd();
+  const abs = path.isAbsolute(entry) ? entry : path.join(root, entry);
+  return abs.startsWith(root) ? path.relative(root, abs).split(path.sep).join('/') : entry.split(path.sep).join('/');
+}
 
 /** A fresh instance of the bundle (its own pools and transaction table), so closing one never touches another. */
 export async function openSlot() {
@@ -58,6 +87,7 @@ export async function scratchDatabase(slot) {
   const admin = describe(adminUrl, false);
   const sql = (text) => slot.call('query', { connection: admin, role: 'owner', sql: text, params: [], mode: 'run' });
   await sql(`CREATE DATABASE "${name}"`);
+  createdDatabases += 1;
   return {
     name,
     connection: describe(withDatabase(adminUrl, name), false),

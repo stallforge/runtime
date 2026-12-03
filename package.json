@@ -40,7 +40,9 @@
     "smoke:container": "node tools/container-smoke.mjs",
     "test:pg:worker": "PG_REQUIRED=1 node --test --test-concurrency=1 $(node tools/list-pg-tests.mjs --worker)",
     "test:pg:logged": "node tools/run-pg-tests-logged.mjs",
-    "cleanup:test": "node tools/cleanup-test.mjs"
+    "cleanup:test": "node tools/cleanup-test.mjs",
+    "test:pg:timing": "node tools/pg-timing.mjs",
+    "test:pg:budget": "node tools/pg-timing.mjs --check"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
