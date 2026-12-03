@@ -27,6 +27,10 @@ Before the flip, every failure rolls back: drop target tables that belong to thi
 
 `dryRun: true` copies and verifies, then throws an internal sentinel so the engine rolls back exactly as a mid-copy failure would. The operator sees `ok: true` with `dry_run: true` and the instance stays on SQLite.
 
+## After a successful flip
+
+The process keeps serving on PostgreSQL without a restart. Audit entries for cutover use outcomes `success` or `failure` (not a free-form status). The owner-side target handle is left open until process shutdown: closing it would call the plugin’s process-wide `close` and drop the live runtime pools. Tests that drop the scratch database must stop the kernel first so soft `DROP DATABASE` can succeed without `FORCE`.
+
 ## Not covered
 
 - Plugin-facing inbound webhook dedupe is deferred until an SDK area exists; host and core code dedupe with the inbound claim, plugins with `insert_if_absent`.
