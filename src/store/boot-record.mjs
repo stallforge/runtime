@@ -39,6 +39,19 @@ export async function initBootRecord(tx, { provider, connectionRef, now = nowIso
   return readBootRecord(tx);
 }
 
+/**
+ * @param {any} tx
+ * @param {{
+ *   expectedGeneration: number,
+ *   state: string,
+ *   provider?: string,
+ *   connectionRef?: string,
+ *   migrationId?: string | null,
+ *   sourceChecksum?: string | null,
+ *   targetChecksum?: string | null,
+ *   now?: () => string,
+ * }} change
+ */
 export async function flipBootRecord(
   tx,
   { expectedGeneration, state, provider, connectionRef, migrationId, sourceChecksum, targetChecksum, now = nowIso },

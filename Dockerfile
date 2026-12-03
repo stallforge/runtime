@@ -1,8 +1,15 @@
-# Build stage: install production dependencies from the lock file (registry packages).
+# Build stage: install production dependencies from the lock file.
+# On a release pin the lock file uses registry versions. On the working branch it may use
+# file: links to sibling folders; those folders are copied into the build context next to
+# runtime, and each linked package is installed so Node can resolve its own imports map.
 # Base image pinned by exact Node 26 patch and digest read from the registry.
 FROM node:26.13.0-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072 AS build
 WORKDIR /srv
 COPY . /srv/
+WORKDIR /srv/contracts
+RUN if [ -f package.json ]; then npm ci --omit=dev --ignore-scripts; fi
+WORKDIR /srv/plugin-sdk
+RUN if [ -f package.json ]; then npm ci --omit=dev --ignore-scripts; fi
 WORKDIR /srv/runtime
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 

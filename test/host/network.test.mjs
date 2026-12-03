@@ -45,7 +45,7 @@ async function area(t, options = {}) {
 
 test('a declared loopback call returns status, lower-case headers, text and json', async (t) => {
   const net = await area(t);
-  const { base } = await serve(t, (req, res) => {
+  const { base } = await serve(t, (_req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'X-Thing': 'a' });
     res.end('{"ok":true,"n":3}');
   });
@@ -84,7 +84,7 @@ test('secret placeholders are filled in by the host and a secret in the answer i
 
 test('undeclared domains, bad urls, methods, headers, bodies and timeouts are refused before any call', async (t) => {
   const net = await area(t);
-  const { base, hits } = await serve(t, (req, res) => res.end('x'));
+  const { base, hits } = await serve(t, (_req, res) => res.end('x'));
   const local = base.replace('127.0.0.1', 'localhost');
   const cases = [
     [local, {}, 'network_domain_denied'],

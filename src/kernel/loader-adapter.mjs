@@ -8,11 +8,12 @@ import { createSettings } from '../settings/settings.mjs';
 import { createKernelExtension } from './extension.mjs';
 
 export function createKernelLoader(context, options = {}) {
-  const { config, logger, store, audit, rbac, vault, registerRoutes, clock, stage, dormancy } = context;
+  const { config, logger, store, audit, rbac, vault, registerRoutes, clock, stage, dormancy, allowRun } = context;
   const {
     network = {},
-    backend = createSqliteDataBackend({ store, clock }),
-    scope,
+    backend = context.backend ?? createSqliteDataBackend({ store, clock }),
+    scope = context.scope,
+    hostOptions = context.hostOptions ?? {},
     extension = createKernelExtension,
   } = options;
   const limits = { timeoutMs: config.pluginTimeoutMs, blockMs: config.pluginBlockLimitMs, ...(options.limits ?? {}) };
@@ -46,6 +47,11 @@ export function createKernelLoader(context, options = {}) {
     clock,
     network,
     scope,
+    allowRun: hostOptions.allowRun ?? allowRun ?? (() => true),
+    // SQLite keeps sync fan-out (outbox: null) so earlier host tests stay unchanged; commerce cutover arms it.
+    outbox: hostOptions.outboxArmed === true ? (hostOptions.outbox ?? null) : null,
+    tickLock: hostOptions.tickLock ?? null,
+    areas: hostOptions.areas ?? {},
   });
   const parts = { limits, host, audit, log: logger, getLoader: () => api, config, store, stage };
   const ext = extension === null ? {} : extension(parts);
@@ -59,6 +65,7 @@ export function createKernelLoader(context, options = {}) {
     paths: config.paths,
     env: context.env ?? process.env,
     imageDir: context.imageDir ?? null,
+    imagePins: context.imagePins ?? null,
     getStage: stage.current,
     dormancy,
     limits,
@@ -104,7 +111,23 @@ export function createKernelLoader(context, options = {}) {
       if (result.state === 'active') host.attach(name);
       return result;
     },
+    async activate(name, opts) {
+      ext.beforeReactivate?.(name);
+      const result = await core.activate(name, opts);
+      if (result.state === 'active') host.attach(name);
+      return result;
+    },
     deactivate: (name, opts) => core.deactivate(name, opts),
+    appRoutes({ exclude = [] } = {}) {
+      const blocked = new Set(exclude.map((name) => `/plugins/${name}/`));
+      const all = [
+        ...core.routes(),
+        ...createWebhookRoutes(() => host),
+        ...(ext.routes?.({ loader: api, host }) ?? []),
+      ];
+      if (blocked.size === 0) return all;
+      return all.filter((route) => ![...blocked].some((prefix) => route.path.startsWith(prefix)));
+    },
     core,
     host,
     backend,

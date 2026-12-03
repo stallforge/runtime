@@ -41,6 +41,8 @@ test('unreviewed plugins are refused, and a database plugin must be official', a
   const h = await bootMixed(t, {
     image: [entry('risky', probe('risky'), {}, 'unreviewed'), db('db-official', 'official')],
     data: [db('db-reviewed', 'reviewed')],
+    // Skip the repo image-plugins.json so this probe database is not refused for a missing pin.
+    imagePins: null,
   });
   const core = h.kernel.loader.core;
   assert.deepEqual([core.get('risky').state, core.get('risky').reason], ['refused', 'trust_unsupported']);

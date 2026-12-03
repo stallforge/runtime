@@ -75,7 +75,9 @@ function errorResult(error, requestId) {
   return { status: error.status, headers: error.headers, body };
 }
 
-function buildResponse(result, { requestId, versionHeaders, isPublic, replayed }) {
+/** @param {{ requestId: string, versionHeaders: Record<string, string>, isPublic: boolean, replayed: boolean, warningList?: string[] }} meta */
+function buildResponse(result, meta) {
+  const { requestId, versionHeaders, isPublic, replayed, warningList = /** @type {string[]} */ ([]) } = meta;
   const headers = new Headers();
   for (const [name, value] of Object.entries(result.headers ?? {})) {
     const lower = name.toLowerCase();
@@ -89,6 +91,9 @@ function buildResponse(result, { requestId, versionHeaders, isPublic, replayed }
   headers.set('x-request-id', requestId);
   for (const [name, value] of Object.entries(versionHeaders)) headers.set(name, value);
   if (replayed) headers.set('idempotent-replayed', 'true');
+  if (Array.isArray(warningList) && warningList.length > 0) {
+    headers.set('x-instance-warnings', warningList.join(','));
+  }
   /** @type {string | null} */
   let payload = null;
   if (result.status !== 204 && result.status !== 304 && result.text !== undefined) {
@@ -117,7 +122,11 @@ export function createRouteLayer(options = {}) {
     services = {},
     maxBodyBytes = 1_048_576,
     onDenied = null,
+    gate = null,
     clientIp = (_request, env) => env?.incoming?.socket?.remoteAddress ?? null,
+    publicLimit = null,
+    requestScope = null,
+    warnings = null,
   } = options;
   if (typeof getStage !== 'function') throw new TypeError('createRouteLayer needs getStage()');
   if (typeof authorize !== 'function')
@@ -180,6 +189,7 @@ export function createRouteLayer(options = {}) {
       }
       const stage = getStage();
       if (!route.stages.includes(stage)) throw new HttpError('not_found', 'No such route.');
+      state.release = gate?.admit(route) ?? null;
       const version = negotiateVersion(request.headers.get('api-version'), versions);
       if (!version.ok)
         throw new HttpError('bad_input', 'The Api-Version header is not a supported version.', {
@@ -224,6 +234,19 @@ export function createRouteLayer(options = {}) {
         state.actorId = actor?.id ?? null;
         if (actor?.superuser !== true)
           throw await deny(route, actor, requestId, 'no_policy', 'forbidden', 'You may not do this.');
+      }
+
+      if (publicLimit && route.policy?.public === true && !isHealth(route)) {
+        const verdict = publicLimit.check({
+          route,
+          ip,
+          scope: typeof requestScope === 'function' ? requestScope({ route, headers }) : null,
+        });
+        if (!verdict.allowed) {
+          throw new HttpError('rate_limited', 'Too many requests.', {
+            headers: { 'retry-after': String(verdict.retryAfterSeconds) },
+          });
+        }
       }
 
       const bytes = await readBody(request, route.maxBodyBytes ?? maxBodyBytes);
@@ -328,11 +351,20 @@ export function createRouteLayer(options = {}) {
   }
 
   function conclude(result, { request, requestId, route, state, startedAt }) {
+    /** @type {string[]} */
+    let warningList = [];
+    try {
+      const listed = typeof warnings === 'function' ? warnings() : [];
+      warningList = Array.isArray(listed) ? listed.map(String) : [];
+    } catch {
+      warningList = [];
+    }
     const response = buildResponse(result, {
       requestId,
       versionHeaders: state.versionHeaders,
       isPublic: route?.policy?.public === true,
       replayed: state.replayed,
+      warningList,
     });
     const seconds = (performance.now() - startedAt) / 1000;
     const templated = route?.path ?? 'unmatched';
@@ -349,7 +381,13 @@ export function createRouteLayer(options = {}) {
     return response;
   }
 
-  const freshState = () => ({ versionHeaders: { 'api-version': newest }, actorId: null, replayed: false });
+  const freshState = () => ({
+    versionHeaders: { 'api-version': newest },
+    actorId: null,
+    replayed: false,
+    /** @type {null | (() => void)} */
+    release: null,
+  });
 
   async function handle(entry, c) {
     const { route } = entry;
@@ -372,6 +410,7 @@ export function createRouteLayer(options = {}) {
       );
       return conclude(result, { request, requestId, route, state, startedAt });
     } finally {
+      state.release?.();
       done();
     }
   }

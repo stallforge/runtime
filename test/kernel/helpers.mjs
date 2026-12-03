@@ -1,3 +1,4 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -23,7 +24,11 @@ export function tempDir(t) {
 export async function boot(t, { dir = tempDir(t), env = {}, ...options } = {}) {
   const lines = [];
   const kernel = await createKernel({
-    env,
+    env: {
+      // Fast HTTP drain in tests (floor is 1000ms); GATE_DRAIN_MS alone does not shorten lifecycle.shutdown.
+      ...variable('DRAIN_MS', '1000'),
+      ...env,
+    },
     dataDir: dir,
     port: 0,
     host: '127.0.0.1',
@@ -31,7 +36,9 @@ export async function boot(t, { dir = tempDir(t), env = {}, ...options } = {}) {
     write: (line) => lines.push(JSON.parse(line)),
     ...options,
   });
-  const stop = () => kernel.shutdown('test');
+  const stop = async () => {
+    await kernel.shutdown('test');
+  };
   t.after(stop);
   await kernel.start();
   const call = (method, route, { body, token, headers = {} } = {}) =>

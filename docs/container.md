@@ -16,7 +16,7 @@ The service listens on `127.0.0.1:8080` only. Set `RUNTIME_PORT` to change the p
 
 ## Roles and commands
 
-The same image serves every role by command: `serve` (default: the API and its background jobs), `doctor`, `migrate` (core migrations), `plugin approve <name> --capabilities <list>`, `env-example`. `worker` is reserved and refuses. Example: `docker compose exec app node src/container.mjs doctor`.
+The same image serves every role by command: `serve` (default: the API and its background jobs), `worker` (relay, jobs, consumers and housekeeping when the jobs setting is `worker`), `doctor`, `migrate` (core migrations), `plugin approve <name> --capabilities <list>`, `env-example`. Start the worker with `docker compose --profile worker up`. Example: `docker compose exec app node src/container.mjs doctor`. See `docs/worker.md`.
 
 ## What the container does
 
@@ -24,6 +24,10 @@ The same image serves every role by command: `serve` (default: the API and its b
 - Writes only to `/data` (the system database, plugin folders, uploads and, on a first start without a key, the master key file). Back up the volume; the platform owns volumes and backups.
 - On SIGTERM it stops accepting requests, drains in-flight ones, flushes audit and cache buffers, disposes plugins and closes the database, then exits 0. `stop_grace_period` is 30 seconds; a second signal exits at once.
 - The image health check calls `/health/live`. A health check only marks the container unhealthy: plain compose does not restart an unhealthy container, so a plugin that blocks the event loop forever shows as unhealthy until the operator or the platform restarts it.
+
+## Image plugin allow-list
+
+Official plugins that ship inside the image are listed in `image-plugins.json` at the runtime root (`{ "format": 1, "plugins": [{ "name", "sha256" }] }`). The image build runs `node tools/pin-image-plugins.mjs --plugins <image-plugins-folder> --out image-plugins.json` after copying verified bundles into that folder. At boot the loader refuses an image-sourced official database plugin whose bundle hash does not match the pin. When the file is absent the check is off and boot logs `image_pins_absent` once.
 
 ## Limits
 

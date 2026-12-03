@@ -23,6 +23,22 @@ test('the real runtime tree passes every boundary rule', () => {
   assert.deepEqual(checkBoundaries(REAL).violations, []);
 });
 
+test('createRouteLayer and startServer stay inside the assembly (and commands for startServer)', (t) => {
+  const root = tree(t, {
+    'src/http/layer.mjs': 'export function createRouteLayer() {}\ncreateRouteLayer();\n',
+    'src/kernel/assemble.mjs':
+      "import { createRouteLayer } from '../http/layer.mjs';\nimport { startServer } from '../http/server.mjs';\ncreateRouteLayer();\nstartServer();\n",
+    'src/commands/serve.mjs': "import { startServer } from '../http/server.mjs';\nstartServer();\n",
+    'src/rogue.mjs':
+      "import { createRouteLayer } from './http/layer.mjs';\nimport { startServer } from './http/server.mjs';\ncreateRouteLayer();\nstartServer();\n",
+  });
+  const found = checkBoundaries(root).violations.join('\n');
+  assert.match(found, /src\/rogue\.mjs.*createRouteLayer/);
+  assert.match(found, /src\/rogue\.mjs.*startServer/);
+  assert.doesNotMatch(found, /src\/kernel\/assemble\.mjs.*createRouteLayer/);
+  assert.doesNotMatch(found, /src\/commands\/serve\.mjs.*startServer/);
+});
+
 test('core code that imports the test host, a plugin package, fixtures or a plugins folder, or names a plugin, is reported', (t) => {
   const root = tree(t, {
     'plugins/shop-pay/index.mjs': 'export default {};\n',
@@ -37,6 +53,19 @@ test('core code that imports the test host, a plugin package, fixtures or a plug
   for (const file of ['a', 'b', 'c', 'd', 'e']) assert.match(found, new RegExp(`src/${file}.mjs`));
   assert.doesNotMatch(found, /src\/f.mjs/);
   assert.deepEqual(checkNoPluginNames(tree(t, { 'src/ok.mjs': "export const x = 'plain';\n" })).violations, []);
+});
+
+test('session locks, named statements, listen/notify and a pg import are refused', (t) => {
+  const root = tree(t, {
+    'src/a.mjs': 'export const x = pg_advisory_lock;\n',
+    'src/b.mjs': 'await client.query("PREPARE name AS SELECT 1");\n',
+    'src/c.mjs': 'await client.query("LISTEN name");\n',
+    'src/d.mjs': "import pg from 'pg';\nexport default pg;\n",
+    'src/ok.mjs': 'export const locked = pg_advisory_xact_lock;\n',
+  });
+  const found = checkBoundaries(root).violations.join('\n');
+  for (const file of ['a', 'b', 'c', 'd']) assert.match(found, new RegExp(`src/${file}.mjs`));
+  assert.doesNotMatch(found, /src\/ok.mjs/);
 });
 
 test('a core plugin may import the SDK, small node modules and its own files and nothing else', (t) => {

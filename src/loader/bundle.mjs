@@ -125,10 +125,17 @@ export function readBundle(entry, manifest, manifestBytes) {
   return { reg, source: bytes.toString('utf8'), file, sha256: actual };
 }
 
-/** Safety scan of the verified bytes. Errors refuse the plugin; warnings (a declared but unused capability) are returned. */
-export function scanBundle(entry, manifest, source) {
+/**
+ * Safety scan of the verified bytes. Errors refuse the plugin; warnings (a declared but unused capability) are returned.
+ * @param {any} entry
+ * @param {any} manifest
+ * @param {string | null} source
+ * @param {{ profile?: string }} [options]
+ */
+export function scanBundle(entry, manifest, source, options = {}) {
+  const profile = options.profile;
   if (source === null) return { warnings: [], used: [] };
-  const result = scan(source, { capabilities: manifest.capabilities });
+  const result = scan(source, { capabilities: manifest.capabilities, profile });
   if (!result.ok) {
     const lines = result.errors.map((finding) => formatFinding(finding, 'bundle'));
     throw new LoadRefusal(

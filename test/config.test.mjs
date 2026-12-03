@@ -43,6 +43,13 @@ test('defaults load, values are typed, paths derive from the data folder, names 
     [config.port, config.host, config.logLevel, config.auditRetentionDays, config.masterKey],
     [3000, '127.0.0.1', 'info', 365, null],
   );
+  assert.equal(config.jobs, 'inline');
+  assert.equal(config.workerHealthPort, 8081);
+  assert.equal(config.cachePollMs, 1000);
+  assert.equal(config.databaseConnectionPath, null);
+  assert.equal(loadConfig({ [envName('JOBS')]: 'worker' }).jobs, 'worker');
+  assert.ok(problemsOf({ [envName('JOBS')]: 'sidecar' }).length >= 1);
+  assert.ok(problemsOf({ [envName('CACHE_POLL_MS')]: '60001' }).length >= 1);
   assert.equal(config.paths.systemDb, path.join(config.dataDir, 'system.db'));
   assert.ok(Object.isFrozen(config) && path.isAbsolute(config.dataDir));
   assert.deepEqual(derivePaths(config.dataDir), config.paths);

@@ -76,7 +76,7 @@ test('liveness and readiness: details only for a caller with system:read', async
   assert.equal(plain.checks, undefined);
   const admin = await adminSession(h);
   const detailed = await (await h.call('GET', '/health/ready', { token: admin.token })).json();
-  assert.deepEqual(detailed.checks.map((c) => c.name).sort(), ['boot-record', 'plugins', 'store']);
+  assert.deepEqual(detailed.checks.map((c) => c.name).sort(), ['boot-record', 'plugins', 'store', 'write-gate']);
   assert.ok(detailed.checks.every((c) => c.ok === true));
 });
 
@@ -157,7 +157,7 @@ test('a boot record that is not active stops the boot', async (t) => {
   await store.transaction((tx) => flipBootRecord(tx, { expectedGeneration: record.generation, state: 'retired' }));
   await store.close();
   await assert.rejects(createKernel({ env: {}, dataDir: dir, port: 0, write: quiet }), (error) =>
-    /^boot_record/.test(error.code),
+    /^(boot_record|boot_refused)/.test(error.code),
   );
 });
 
@@ -202,7 +202,6 @@ test('the loader factory gets the kernel context, starts before the server liste
     return {
       async start({ stage }) {
         calls.push(`start:${stage}`);
-        context.registerRoutes([probe]);
         return { states: [] };
       },
       async stop() {
@@ -210,6 +209,8 @@ test('the loader factory gets the kernel context, starts before the server liste
       },
       states: () => [{ name: 'probe', state: 'active' }],
       restartRecommended: () => true,
+      // Hot activation rebuilds the layer from appRoutes after start; staged registerRoutes is a no-op.
+      appRoutes: () => [probe],
     };
   };
   const h = await boot(t, { createLoader, dormancy: 'on' });

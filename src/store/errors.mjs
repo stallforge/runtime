@@ -2,6 +2,8 @@
 // API error list, so the HTTP layer can answer without guessing.
 export const STORE_ERROR_API_CODES = Object.freeze({
   store_busy: 'unavailable',
+  store_unavailable: 'unavailable',
+  store_generation_stale: 'conflict',
   store_closed: 'internal_error',
   store_misuse: 'internal_error',
   store_unique: 'conflict',
@@ -15,6 +17,7 @@ export const STORE_ERROR_API_CODES = Object.freeze({
   migration_unknown_applied: 'internal_error',
   boot_record_conflict: 'conflict',
   boot_record_invalid: 'internal_error',
+  store_retired: 'conflict',
 });
 
 export class StoreError extends Error {

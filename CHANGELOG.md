@@ -1,9 +1,25 @@
 # Changelog
 
+## 0.2.0
+
+### Added
+
+- PostgreSQL data layer, outbox worker path, and hot activation against the published `database-postgres@0.1.0` plugin.
+- Image pin file `image-plugins.json` for the official database plugin bundle hash.
+- Dependencies pinned to `@stallforge/contracts@0.3.0` and `@stallforge/plugin-sdk@0.3.0`.
+
+### Migration notes
+
+- Fresh Postgres installs need the `database-postgres` plugin bundle whose sha256 matches `image-plugins.json`.
+- Platform packages must be at 0.3.0 before this runtime tag.
+
 ## Unreleased
 
 ### Added
 
+- Write gate, maintenance mode, and hot plugin activation behind a stable fetch handler: swaps rebuild and warm a new application while reads continue, refuse writes with `503` and a clear reason, drain in-flight work and jobs, cache Ajv compiles across rebuilds, and recommend a restart after ten loaded plugin versions (`GATE_DRAIN_MS`, `ACTIVATION`).
+- Bundle hash and load-key audit plus an application-builder boundary check (`createRouteLayer` / `startServer`).
+- Provider store over the database slot, retargetable active store, shared store contract suite, PostgreSQL transaction-lock migration runner (`pg-xact`), `postgres` migration namespace, and image pin check (`image-plugins.json` + `tools/pin-image-plugins.mjs`) for official image database plugins.
 - Container image and compose file: Node 26 slim pinned by digest, non-root read-only root, health check, `image:build` and `smoke:container`, and an image CI job.
 - Doctor command: offline checks for configuration, store, ledger, plugins, secrets, clock and data folder; reports Node version and disabled features.
 - Host conformance on the real kernel through the kernel adapter, alongside the testkit host.

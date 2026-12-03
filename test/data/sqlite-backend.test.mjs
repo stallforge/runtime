@@ -3,15 +3,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { dataBackendCases, TABLES } from '#contracts/src/data-api/conformance-cases.mjs';
 import { createReferenceStore } from '#contracts/src/data-api/reference-store.mjs';
 import { assertDataBackend } from '../../src/data/backend.mjs';
 import { createSqliteDataBackend } from '../../src/data/sqlite-backend.mjs';
 import { applyTables, physicalTable } from '../../src/loader/tables.mjs';
 import { prepareSystemStore } from '../../src/store/index.mjs';
-import { dataBackendCases, TABLES } from './conformance.mjs';
+import { localDataCases } from './local-cases.mjs';
 
 const A = { tenant: 't1', store: 's1' };
 const B = { tenant: 't1', store: 's2' };
+const cases = [...dataBackendCases, ...localDataCases];
 
 async function sqliteHarness() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'data-backend-'));
@@ -36,7 +38,6 @@ async function sqliteHarness() {
   };
 }
 
-// The in-memory reference runs the same cases, which proves the cases describe the contract and not this backend.
 function referenceHarness() {
   const store = createReferenceStore();
   const backend = {
@@ -61,7 +62,7 @@ for (const [name, make] of [
   ['sqlite', sqliteHarness],
   ['reference', async () => referenceHarness()],
 ]) {
-  for (const { id, run } of dataBackendCases) {
+  for (const { id, run } of cases) {
     test(`${name} backend: ${id}`, async (t) => {
       const h = await make();
       t.after(() => h.close());

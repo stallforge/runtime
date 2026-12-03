@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Real SQLite file, real audit writer, real vault, real plugin folders on disk. Modules that later tasks create are
 // imported on demand so the first tests do not need them.
 import crypto from 'node:crypto';

@@ -87,3 +87,342 @@ jobs:
             git clone --quiet --depth 1 --branch active-dev "https://github.com/$OWNER/$name.git" "../$name"
           done
       - run: node tools/container-smoke.mjs
+
+  postgres:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pg: "16"
+            node: "26.13.0"
+          - pg: "18"
+            node: "26.13.0"
+          - pg: "18"
+            node: "24.15.0"
+    defaults:
+      run:
+        working-directory: runtime
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --shm-size=512mb
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Print PostgreSQL version
+        run: psql "postgres://postgres@127.0.0.1:5432/postgres" -c "SELECT version()"
+      - name: Check out the sibling repositories at their working-branch heads
+        env:
+          READ_TOKEN: ${{ secrets.CROSS_REPO_READ_TOKEN || github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          for name in contracts plugin-sdk cli database-postgres; do
+            git clone --quiet --depth 1 --branch active-dev "https://github.com/$OWNER/$name.git" "../$name"
+          done
+      - name: Install and build
+        run: |
+          npm --prefix ../contracts ci --ignore-scripts
+          npm --prefix ../plugin-sdk ci --ignore-scripts
+          npm --prefix ../cli ci --ignore-scripts
+          npm --prefix ../database-postgres ci
+          npm --prefix ../database-postgres run build
+          npm ci --ignore-scripts
+      - name: Run postgres tests
+        env:
+          PG_TEST_URL: postgres://postgres@127.0.0.1:5432/postgres
+          PG_PLUGIN_BUNDLE: ${{ github.workspace }}/database-postgres/dist/database-postgres-0.1.0/index.mjs
+          PG_REQUIRED: "1"
+        run: npm run test:pg
+
+  # Worker suites on a fresh Postgres so FORCE drops from the long data-plane
+  # matrix cannot terminate their backends (57P01).
+  postgres-worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: runtime
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --shm-size=512mb
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.13.0"
+      - name: Check out the sibling repositories at their working-branch heads
+        env:
+          READ_TOKEN: ${{ secrets.CROSS_REPO_READ_TOKEN || github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          for name in contracts plugin-sdk cli database-postgres; do
+            git clone --quiet --depth 1 --branch active-dev "https://github.com/$OWNER/$name.git" "../$name"
+          done
+      - name: Install and build
+        run: |
+          npm --prefix ../contracts ci --ignore-scripts
+          npm --prefix ../plugin-sdk ci --ignore-scripts
+          npm --prefix ../cli ci --ignore-scripts
+          npm --prefix ../database-postgres ci
+          npm --prefix ../database-postgres run build
+          npm ci --ignore-scripts
+      - name: Run postgres worker tests
+        env:
+          PG_TEST_URL: postgres://postgres@127.0.0.1:5432/postgres
+          PG_PLUGIN_BUNDLE: ${{ github.workspace }}/database-postgres/dist/database-postgres-0.1.0/index.mjs
+          PG_REQUIRED: "1"
+        run: npm run test:pg:worker
+
+  scope-two-tenant:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: runtime
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --shm-size=512mb
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.13.0"
+      - name: Check out the sibling repositories at their working-branch heads
+        env:
+          READ_TOKEN: ${{ secrets.CROSS_REPO_READ_TOKEN || github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          for name in contracts plugin-sdk cli database-postgres; do
+            git clone --quiet --depth 1 --branch active-dev "https://github.com/$OWNER/$name.git" "../$name"
+          done
+      - run: |
+          npm --prefix ../contracts ci --ignore-scripts
+          npm --prefix ../plugin-sdk ci --ignore-scripts
+          npm --prefix ../cli ci --ignore-scripts
+          npm --prefix ../database-postgres ci
+          npm --prefix ../database-postgres run build
+          npm ci --ignore-scripts
+      - name: Two-tenant scope suite
+        env:
+          PG_TEST_URL: postgres://postgres@127.0.0.1:5432/postgres
+          PG_PLUGIN_BUNDLE: ${{ github.workspace }}/database-postgres/dist/database-postgres-0.1.0/index.mjs
+        run: node --test test/tenancy/two-tenant.test.mjs
+
+  outbox-soak:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: runtime
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --shm-size=512mb
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.13.0"
+      - name: Check out the sibling repositories at their working-branch heads
+        env:
+          READ_TOKEN: ${{ secrets.CROSS_REPO_READ_TOKEN || github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          for name in contracts plugin-sdk cli database-postgres; do
+            git clone --quiet --depth 1 --branch active-dev "https://github.com/$OWNER/$name.git" "../$name"
+          done
+      - run: |
+          npm --prefix ../contracts ci --ignore-scripts
+          npm --prefix ../plugin-sdk ci --ignore-scripts
+          npm --prefix ../cli ci --ignore-scripts
+          npm --prefix ../database-postgres ci
+          npm --prefix ../database-postgres run build
+          npm ci --ignore-scripts
+      - name: Outbox soak
+        env:
+          PG_TEST_URL: postgres://postgres@127.0.0.1:5432/postgres
+          PG_PLUGIN_BUNDLE: ${{ github.workspace }}/database-postgres/dist/database-postgres-0.1.0/index.mjs
+        run: node tools/outbox-soak.mjs --seconds 60 --writers 4 --scopes 2
+
+  crash-matrix:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: runtime
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --shm-size=512mb
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.13.0"
+      - name: Check out the sibling repositories at their working-branch heads
+        env:
+          READ_TOKEN: ${{ secrets.CROSS_REPO_READ_TOKEN || github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          for name in contracts plugin-sdk cli database-postgres; do
+            git clone --quiet --depth 1 --branch active-dev "https://github.com/$OWNER/$name.git" "../$name"
+          done
+      - run: |
+          npm --prefix ../contracts ci --ignore-scripts
+          npm --prefix ../plugin-sdk ci --ignore-scripts
+          npm --prefix ../cli ci --ignore-scripts
+          npm --prefix ../database-postgres ci
+          npm --prefix ../database-postgres run build
+          npm ci --ignore-scripts
+      - name: Crash matrix
+        env:
+          PG_TEST_URL: postgres://postgres@127.0.0.1:5432/postgres
+          PG_PLUGIN_BUNDLE: ${{ github.workspace }}/database-postgres/dist/database-postgres-0.1.0/index.mjs
+        run: npm run test:crash
+
+  n1:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: runtime
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --shm-size=512mb
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: runtime
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.13.0"
+      - name: Check out the sibling repositories at their working-branch heads
+        env:
+          READ_TOKEN: ${{ secrets.CROSS_REPO_READ_TOKEN || github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          for name in contracts plugin-sdk cli database-postgres; do
+            git clone --quiet --depth 1 --branch active-dev "https://github.com/$OWNER/$name.git" "../$name"
+          done
+      - run: |
+          npm --prefix ../contracts ci --ignore-scripts
+          npm --prefix ../plugin-sdk ci --ignore-scripts
+          npm --prefix ../cli ci --ignore-scripts
+          npm --prefix ../database-postgres ci
+          npm --prefix ../database-postgres run build
+          npm ci --ignore-scripts
+      - name: Schema compatibility
+        env:
+          PG_TEST_URL: postgres://postgres@127.0.0.1:5432/postgres
+          PG_PLUGIN_BUNDLE: ${{ github.workspace }}/database-postgres/dist/database-postgres-0.1.0/index.mjs
+        run: |
+          npm run check:n1
+          node tools/check-n1.mjs run

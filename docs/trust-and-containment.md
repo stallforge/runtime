@@ -8,11 +8,15 @@ Plugins declare a trust level in the plugin list.
 
 - **official or reviewed** plugins run in-process with the kernel.
 - **unreviewed** is refused in this build. The child-process path for unreviewed plugins is not built and needs a newer Node; until that path exists, only official or reviewed plugins load.
-- The **database provider** is always official and in-process. A database plugin with any other trust level is refused before its bundle is imported.
+- The **database provider** is always official and in-process (tier 0). A database plugin with any other trust level is refused before its bundle is imported. The official database plugin that ships in the image is hash-pinned by the image build (`image-plugins.json`); there is no signature check until a registry exists. A mismatched pin refuses the load before the bundle is imported.
 
 ## Bundle scan
 
 Before a plugin module is imported, the loader scans the bundle source. Imports of runtime internals, bare packages outside the allow-list, and forbidden Node modules are refused with a closed API code. The scan is a heuristic and is stricter than the stated requirement: a plugin that reaches for internals never runs, and a probe in the refused module stays unset. The scan is not a substitute for review.
+
+## Bundle hash and load key
+
+The loader reads the bundle bytes only after the recorded SHA-256 matches, and imports the file named by that hash (or the manifest entry) with a `sha` and a fresh `load` query so each load is a new module instance. That guarantees a substituted file is refused before import and that two loads of the same plugin do not share module state. It does not verify a signature (there is no registry signature yet), it never evicts earlier module instances from memory, and tier 0 (official database) plugins still run in-process with the kernel.
 
 ## Guard (in-process)
 
