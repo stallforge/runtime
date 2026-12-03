@@ -247,10 +247,12 @@ export async function createKernel(options = {}) {
     // Modules hold the active store. The cutover retargets it by generation; the SQLite store stays the boot anchor.
     const active = createActiveStore(initialStore, { generation: bootRecord.generation });
     const store = createGatedStore(active.store, { gate });
-    lifecycle.addShutdownHook('store', () => store.close());
+    // Shutdown hooks run last-registered first. Register the late-bound call before the
+    // store so store.close() still has a bound call (it goes through lateBound after start).
     if (lateBound !== null) {
       lifecycle.addShutdownHook('database-boot-call', () => lateBound.close());
     }
+    lifecycle.addShutdownHook('store', () => store.close());
 
     logger.info('boot_record', {
       provider: bootRecord.provider,
