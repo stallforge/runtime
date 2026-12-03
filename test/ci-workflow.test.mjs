@@ -48,7 +48,7 @@ test('postgres matrix and extra jobs are present without latest tags or password
   assert.match(ci, /permissions:\s*\n\s*contents:\s*read/);
   assert.match(nightly, /permissions:\s*\n\s*contents:\s*read/);
   assert.ok(ci.includes('postgres:') || /job.*postgres/i.test(ci));
-  for (const name of ['postgres', 'scope-two-tenant', 'outbox-soak', 'crash-matrix', 'n1']) {
+  for (const name of ['postgres', 'postgres-worker', 'scope-two-tenant', 'outbox-soak', 'crash-matrix', 'n1']) {
     assert.match(ci, new RegExp(`^\\s*${name}:`, 'm'), name);
   }
   for (const name of ['postgres-19', 'postgres-matrix-long', 'soak-long', 'crash-long', 'n1']) {
