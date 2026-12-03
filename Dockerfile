@@ -6,12 +6,12 @@
 FROM node:26.13.0-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072 AS build
 WORKDIR /srv
 COPY . /srv/
-RUN set -eu; \
-  if [ -f /srv/contracts/package.json ]; then npm --prefix /srv/contracts ci --omit=dev --ignore-scripts; fi; \
-  if [ -f /srv/plugin-sdk/package.json ]; then npm --prefix /srv/plugin-sdk ci --omit=dev --ignore-scripts; fi; \
-  npm --prefix /srv/runtime ci --omit=dev --ignore-scripts; \
-  npm cache clean --force
+WORKDIR /srv/contracts
+RUN if [ -f package.json ]; then npm ci --omit=dev --ignore-scripts; fi
+WORKDIR /srv/plugin-sdk
+RUN if [ -f package.json ]; then npm ci --omit=dev --ignore-scripts; fi
 WORKDIR /srv/runtime
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 FROM node:26.13.0-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072
 ENV NODE_ENV=production
