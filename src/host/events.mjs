@@ -43,6 +43,8 @@ export function createEvents({
   const schemas = new Map(catalog.events.map((event) => [event.name, ajv.compile(event.payload_schema)]));
   const subs = [];
   const emitted = [];
+  /** @type {null | { append: Function }} */
+  let boundOutbox = outbox;
 
   function subscribe(plugin, name, handler) {
     if (typeof name !== 'string' || !EVENT_RE.test(name)) throw bad('event name is not valid', 'bad_event');
@@ -107,8 +109,8 @@ export function createEvents({
     emitted.push({ source, name, payload: structuredClone(payload) });
     if (emitted.length > keep) emitted.splice(0, emitted.length - keep);
 
-    if (outbox !== null) {
-      const eventId = await outbox.append(options.tx ?? null, {
+    if (boundOutbox !== null) {
+      const eventId = await boundOutbox.append(options.tx ?? null, {
         name,
         payload,
         source,
@@ -132,6 +134,9 @@ export function createEvents({
     subscribe,
     emit,
     deliver,
+    setOutbox(next) {
+      boundOutbox = next;
+    },
     drop(plugin) {
       for (let i = subs.length - 1; i >= 0; i -= 1) if (subs[i].plugin === plugin) subs.splice(i, 1);
     },

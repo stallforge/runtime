@@ -41,6 +41,9 @@ export function createGatedStore(inner, { gate, reason = 'cutover' }) {
     get hookFailures() {
       return inner.hookFailures;
     },
+    get generation() {
+      return inner.generation;
+    },
     /** @param {string} sql */
     exec: async (sql) => {
       guard();

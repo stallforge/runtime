@@ -8,8 +8,14 @@ import { chainAuthenticators } from '../auth/authenticate.mjs';
 import { createRateLimiter } from '../auth/rate-limit.mjs';
 import { createAuthService } from '../auth/service.mjs';
 import { derivePaths, loadConfig } from '../config/index.mjs';
+import { createCutover } from '../cutover/engine.mjs';
+import { makeOpenTarget } from '../cutover/target.mjs';
+import { createActiveBackend } from '../data/active-backend.mjs';
+import { createPostgresDataBackend } from '../data/postgres-backend.mjs';
+import { createSqliteDataBackend } from '../data/sqlite-backend.mjs';
 import { createActiveStore } from '../database/active.mjs';
 import { createWriteGate } from '../gate/gate.mjs';
+import { createGatedStore } from '../gate/gated-store.mjs';
 import { createMaintenance } from '../gate/maintenance.mjs';
 import { createMaintenanceRoutes } from '../gate/maintenance.routes.mjs';
 import { routes as coreRoutes } from '../http/core.routes.mjs';
@@ -30,10 +36,14 @@ import { createSetup } from '../setup/setup.mjs';
 import { routes as setupRoutes } from '../setup/setup.routes.mjs';
 import { createStageState } from '../setup/stage.mjs';
 import { prepareSystemStore, readBootRecord } from '../store/index.mjs';
+import { createAnchorStore } from '../store/retired-store.mjs';
+import { ensureDefaultScope } from '../tenancy/default-scope.mjs';
+import { createBackground } from './background.mjs';
 import { checkBootRecord, tokenMatcher } from './boot-checks.mjs';
 import { defaultImagePinsFile, readImagePins } from './image-pins.mjs';
 import { createKernelLoader } from './loader-adapter.mjs';
 import { assertLoader } from './plugin-seam.mjs';
+import { createServices } from './services.mjs';
 import { registerRoutes } from './stage-routes.mjs';
 
 const DAY = 86_400_000;
@@ -79,16 +89,17 @@ export async function createKernel(options = {}) {
     });
 
     const {
-      store: sqliteStore,
+      store: rawSqlite,
       applied,
       bootRecord,
     } = await prepareSystemStore({
       dataDir: config.paths.dataDir,
       onHookError: (error) => logger.warn('after_commit_hook_failed', { error }),
     });
+    const anchor = createAnchorStore(rawSqlite);
     // Modules hold the active store. The cutover retargets it by generation; the SQLite store stays the boot anchor.
-    const active = createActiveStore(sqliteStore, { generation: bootRecord.generation });
-    const store = active.store;
+    const active = createActiveStore(anchor, { generation: bootRecord.generation });
+    const store = createGatedStore(active.store, { gate });
     lifecycle.addShutdownHook('store', () => store.close());
     checkBootRecord(bootRecord);
     logger.info('boot_record', {
@@ -130,12 +141,12 @@ export async function createKernel(options = {}) {
     const metrics = createMetrics();
     const readiness = createReadiness({ logger });
     readiness.add('store', async () => {
-      await store.get('SELECT 1 AS ok');
+      await store.get('SELECT 1 AS ok', []);
       return { ok: true };
     });
     readiness.add('boot-record', async () => {
-      const current = await readBootRecord(sqliteStore);
-      return { ok: current?.state === 'active' && current.generation === bootRecord.generation };
+      const current = await readBootRecord(anchor);
+      return { ok: current?.state === 'active' && current.generation === active.control.current().generation };
     });
 
     // Refused requests of signed-in actors are audited, bounded per actor; anonymous probing writes nothing.
@@ -152,6 +163,10 @@ export async function createKernel(options = {}) {
         requestId,
       });
     };
+
+    const backendControl = createActiveBackend(createSqliteDataBackend({ store, clock }));
+    const services = createServices({ store, backendControl: backendControl.control, config, gate, clock, logger });
+    const background = createBackground({ services, store, config, gate, logger });
 
     /** @type {ReturnType<typeof assertLoader> | null} */
     let loader = null;
@@ -172,6 +187,10 @@ export async function createKernel(options = {}) {
         lifecycle,
         onDenied,
         gate,
+        idempotency: services.idempotency,
+        publicLimit: services.publicLimiter,
+        clientIp: services.clientIp,
+        requestScope: services.requestScope,
         services: { auth, setup, readiness, metricsToken: tokenMatcher(config.metricsToken) },
       });
       registerRoutes(layer, [...coreRoutes, ...authRoutes, ...setupRoutes, ...activationRoutes, ...maintenanceRoutes]);
@@ -188,14 +207,11 @@ export async function createKernel(options = {}) {
 
     const pinsFile = options.imagePinsFile ?? defaultImagePinsFile();
     const pinsRead = options.imagePins !== undefined ? null : readImagePins(pinsFile);
-    const imagePins =
-      options.imagePins !== undefined
-        ? options.imagePins
-        : pinsRead === null
-          ? null
-          : pinsRead.problems.length > 0
-            ? (logger.warn('image_pins_invalid', { problems: pinsRead.problems }), pinsRead.pins)
-            : pinsRead.pins;
+    let imagePins = options.imagePins !== undefined ? options.imagePins : null;
+    if (options.imagePins === undefined && pinsRead !== null) {
+      if (pinsRead.problems.length > 0) logger.warn('image_pins_invalid', { problems: pinsRead.problems });
+      imagePins = pinsRead.pins;
+    }
     loader = assertLoader(
       createLoader({
         config,
@@ -213,9 +229,13 @@ export async function createKernel(options = {}) {
         env,
         imageDir,
         imagePins,
-        allowRun: () => !gate.isHeld(),
+        allowRun: () => background.allowRun(),
+        backend: backendControl.backend,
+        hostOptions: services.hostOptions,
+        scope: services.scopeSupplier,
       }),
     );
+    if (loader.host?.events) services.bindEvents(loader.host.events);
     readiness.add('plugins', async () => ({
       ok: true,
       detail: { plugins: loader.states(), restart_recommended: loader.restartRecommended() },
@@ -232,8 +252,87 @@ export async function createKernel(options = {}) {
       stage,
       mode: config.activation,
     });
-    gate.addDrainable('jobs', () => loader.host.jobs.settled());
+    if (typeof loader.host?.jobs?.settled === 'function') gate.addDrainable('jobs', () => loader.host.jobs.settled());
     await swap.install();
+
+    const databasePlugin = () => {
+      if (!loader.core?.list) throw new Error('no active database plugin');
+      const names = loader.core
+        .list()
+        .filter(
+          (plugin) =>
+            plugin.state === 'active' &&
+            (loader.core.manifestOf(plugin.name)?.slots ?? []).some((claim) => claim.slot === 'database'),
+        )
+        .map((plugin) => plugin.name);
+      if (names.length === 0) throw new Error('no active database plugin');
+      return names[0];
+    };
+
+    const openTarget = makeOpenTarget({
+      callFor: (plugin, handler, input, callOptions) => loader.core.callHandler(plugin, handler, input, callOptions),
+      keyring,
+    });
+
+    /** @type {null | (() => Promise<void> | void)} */
+    let cutoverPrepareHook = null;
+    const cutover = createCutover({
+      anchor,
+      gate,
+      keyring,
+      audit,
+      openTarget,
+      logger,
+      activate: async ({ target, generation, connection }) => {
+        const plugin = target.plugin ?? databasePlugin();
+        const runtimeStore = await target.openRuntimeStore();
+        active.control.retarget(runtimeStore, { generation });
+        const call = (handler, input) =>
+          loader.core.callHandler(plugin, handler, { ...input, connection, role: input?.role ?? 'runtime' });
+        const ownerCall = (handler, input) =>
+          loader.core.callHandler(plugin, handler, { ...input, connection, role: input?.role ?? 'owner' });
+        let rowLevelSecurity = true;
+        try {
+          const value = await settings.get(runtimeStore, {
+            owner: 'core',
+            key: 'tenancy.row_level_security',
+            scope: null,
+          });
+          if (value === false) rowLevelSecurity = false;
+        } catch {
+          rowLevelSecurity = true;
+        }
+        await backendControl.control.retarget(createPostgresDataBackend({ call, ownerCall, rowLevelSecurity }), {
+          redeclare: true,
+        });
+        try {
+          await swap.replace({
+            prepare: async () => {
+              if (cutoverPrepareHook) await cutoverPrepareHook();
+              await ensureDefaultScope(runtimeStore, { settings, actor: SYSTEM });
+              await runtimeStore.transaction(async (tx) => {
+                await stage.moveTo(tx, 'commerce');
+              });
+              await services.scopeResolver.refresh();
+              loader.host.setScope(services.scopeSupplier);
+              loader.host.setOutbox(services.outbox);
+              background.start();
+            },
+            compensate: () => {
+              logger.warn('cutover_swap_compensate', { note: 'no way back after the boot flip' });
+            },
+            afterSwap: async () => undefined,
+          });
+          return { activated: true, restart_required: false };
+        } catch (error) {
+          logger.error('cutover_activation_failed', { error });
+          return { activated: false, restart_required: true };
+        }
+      },
+    });
+    cutover.setPrepareHook = (fn) => {
+      cutoverPrepareHook = fn;
+    };
 
     // Expired sessions and old audit rows are removed on a timer that never keeps the process alive.
     const housekeeping = setInterval(() => {
@@ -244,7 +343,9 @@ export async function createKernel(options = {}) {
     }, maintenanceMs);
     housekeeping.unref();
     // Hooks run in reverse order of registration: housekeeping, buffers, plugins, final flush, store.
+    // Background stop is registered after plugins so it runs first (relay stops before plugins and the store).
     lifecycle.addShutdownHook('plugins', () => loader.stop(), { timeoutMs: 120_000 });
+    lifecycle.addShutdownHook('background', () => background.stop());
     lifecycle.addShutdownHook('flush-buffers', async () => {
       await audit.flush();
       await rbac.buffer.flush();
@@ -261,6 +362,12 @@ export async function createKernel(options = {}) {
         await setup.applyHeadless({ email: config.adminEmail, password: config.adminPassword });
         const pending = await setup.prepare();
         await loader.start({ stage: stage.current() });
+        if (stage.current() === 'commerce') {
+          await services.scopeResolver.refresh();
+          loader.host.setScope(services.scopeSupplier);
+          loader.host.setOutbox(services.outbox);
+        }
+        background.start();
         await swap.install();
         if (listen) {
           const bound = await startServer({
@@ -286,7 +393,8 @@ export async function createKernel(options = {}) {
       logger,
       store,
       storeControl: active.control,
-      sqliteStore,
+      sqliteStore: anchor,
+      anchor,
       audit,
       rbac,
       auth,
@@ -298,6 +406,10 @@ export async function createKernel(options = {}) {
       swap,
       activation,
       maintenance,
+      services,
+      background,
+      backendControl: backendControl.control,
+      cutover,
       get layer() {
         return swap.current().layer;
       },

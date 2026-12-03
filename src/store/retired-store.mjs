@@ -67,6 +67,7 @@ export function createAnchorStore(raw) {
     },
     get: (/** @type {string} */ sql, /** @type {unknown[]} */ params) => tx.get(sql, params),
     all: (/** @type {string} */ sql, /** @type {unknown[]} */ params) => tx.all(sql, params),
+    afterCommit: (/** @type {Function} */ fn) => tx.afterCommit?.(fn),
     get inTransaction() {
       return tx.inTransaction;
     },

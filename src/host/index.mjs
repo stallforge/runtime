@@ -192,6 +192,9 @@ export function createHostAreas({
     setScope(next) {
       currentScope = typeof next === 'function' ? next : () => ({ ...next });
     },
+    setOutbox(next) {
+      events.setOutbox(next);
+    },
     setSetting,
     setSecret,
   });

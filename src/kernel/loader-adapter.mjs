@@ -11,8 +11,9 @@ export function createKernelLoader(context, options = {}) {
   const { config, logger, store, audit, rbac, vault, registerRoutes, clock, stage, dormancy, allowRun } = context;
   const {
     network = {},
-    backend = createSqliteDataBackend({ store, clock }),
-    scope,
+    backend = context.backend ?? createSqliteDataBackend({ store, clock }),
+    scope = context.scope,
+    hostOptions = context.hostOptions ?? {},
     extension = createKernelExtension,
   } = options;
   const limits = { timeoutMs: config.pluginTimeoutMs, blockMs: config.pluginBlockLimitMs, ...(options.limits ?? {}) };
@@ -46,7 +47,11 @@ export function createKernelLoader(context, options = {}) {
     clock,
     network,
     scope,
-    allowRun: allowRun ?? (() => true),
+    allowRun: hostOptions.allowRun ?? allowRun ?? (() => true),
+    // SQLite keeps sync fan-out (outbox: null) so earlier host tests stay unchanged; commerce cutover arms it.
+    outbox: hostOptions.outboxArmed === true ? (hostOptions.outbox ?? null) : null,
+    tickLock: hostOptions.tickLock ?? null,
+    areas: hostOptions.areas ?? {},
   });
   const parts = { limits, host, audit, log: logger, getLoader: () => api, config, store, stage };
   const ext = extension === null ? {} : extension(parts);
