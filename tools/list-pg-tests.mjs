@@ -9,11 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../test/', import.meta.url));
-const skip = new Set([
-  'outbox/soak.test.mjs',
-  'cutover/crash.test.mjs',
-  'tenancy/two-tenant.test.mjs',
-]);
+const skip = new Set(['outbox/soak.test.mjs', 'cutover/crash.test.mjs', 'tenancy/two-tenant.test.mjs']);
 
 function walk(dir, base = '') {
   /** @type {string[]} */
