@@ -120,11 +120,32 @@ test('checkCaps flags out-of-range timeouts', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('check-n1 lint on this repository exits 0 with no previous tag', () => {
+test('check-n1 lint on this repository exits 0', () => {
   const result = spawnSync(process.execPath, [path.join(root, 'tools/check-n1.mjs'), 'lint'], {
     encoding: 'utf8',
     cwd: root,
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /no previous tag/);
+  assert.match(result.stdout, /check-n1 lint: (pass|no previous tag)/);
+});
+
+test('read-path suite selects tables created by core migrations', () => {
+  const text = fs.readFileSync(path.join(root, 'test/readpath/read-path.test.mjs'), 'utf8');
+  const tables = [...text.matchAll(/\bFROM\s+([a-z_][a-z0-9_]*)/gi)].map((m) => m[1]);
+  assert.ok(tables.length > 0);
+  const created = new Set();
+  const walk = (dir) => {
+    for (const name of fs.readdirSync(dir)) {
+      const p = path.join(dir, name);
+      if (fs.statSync(p).isDirectory()) walk(p);
+      else if (name.endsWith('.sql')) {
+        for (const m of fs.readFileSync(p, 'utf8').matchAll(/CREATE TABLE(?: IF NOT EXISTS)?\s+([a-z_][a-z0-9_]*)/gi))
+          created.add(m[1]);
+      }
+    }
+  };
+  walk(path.join(root, 'migrations', 'core'));
+  for (const table of tables) {
+    assert.ok(created.has(table), `read-path references ${table}, which core migrations do not create`);
+  }
 });

@@ -10,7 +10,7 @@ import { openSystemStore, readBootRecord } from '../../src/store/index.mjs';
 import { openSlot } from '../database/pg-slot.mjs';
 import { pgEnv } from '../support/pg-env.mjs';
 
-test('read path loads boot, settings, users, audit, plugins, outbox and numbers', { timeout: 60000 }, async (t) => {
+test('read path loads boot, settings, actors, audit, plugins, outbox and numbers', { timeout: 60000 }, async (t) => {
   const env = pgEnv();
   if (!env.ok) {
     t.skip(env.reason);
@@ -47,10 +47,10 @@ test('read path loads boot, settings, users, audit, plugins, outbox and numbers'
   t.after(() => store.close());
 
   assert.ok(await store.get('SELECT COUNT(*) AS c FROM settings'));
-  assert.ok(await store.get('SELECT COUNT(*) AS c FROM users'));
+  assert.ok(await store.get('SELECT COUNT(*) AS c FROM actors'));
   assert.ok(await store.get('SELECT COUNT(*) AS c FROM audit_log'));
   assert.ok(await store.get('SELECT COUNT(*) AS c FROM plugin_registry'));
-  assert.ok(await store.get('SELECT COUNT(*) AS c FROM outbox_events'));
+  assert.ok(await store.get('SELECT COUNT(*) AS c FROM event_outbox'));
   assert.ok(await store.get('SELECT COUNT(*) AS c FROM number_series'));
 
   await assert.rejects(
