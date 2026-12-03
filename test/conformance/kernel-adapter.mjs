@@ -144,12 +144,13 @@ export function createKernelAdapter() {
       const host = () => kernel.loader.host;
       // Breaker opening schedules deactivation; wait until the registry catches up before reading audit.
       const settleBreaker = async () => {
-        for (let i = 0; i < 100; i += 1) {
-          await new Promise((resolve) => setImmediate(resolve));
+        const deadline = Date.now() + 15_000;
+        while (Date.now() < deadline) {
           const pending = kernel.loader
             .states()
             .filter((row) => row.breaker?.state === 'open' && row.state === 'active');
           if (pending.length === 0) return;
+          await new Promise((resolve) => setTimeout(resolve, 25));
         }
       };
       await boot();

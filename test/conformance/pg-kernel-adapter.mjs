@@ -200,12 +200,15 @@ export function createPgKernelAdapter() {
       const core = () => kernel.loader.core;
       const host = () => kernel.loader.host;
       const settleBreaker = async () => {
-        for (let i = 0; i < 100; i += 1) {
-          await new Promise((resolve) => setImmediate(resolve));
+        // Postgres deactivate (awaited dispose + registry/audit) can take longer than a burst of
+        // setImmediate ticks; poll with a real deadline so audit() sees plugin_deactivated.
+        const deadline = Date.now() + 15_000;
+        while (Date.now() < deadline) {
           const pending = kernel.loader
             .states()
             .filter((row) => row.breaker?.state === 'open' && row.state === 'active');
           if (pending.length === 0) return;
+          await new Promise((resolve) => setTimeout(resolve, 25));
         }
       };
       await boot();

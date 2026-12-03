@@ -1,4 +1,5 @@
 // Host conformance on SQLite and PostgreSQL kernels: same case ids and outcomes.
+// Full parity is one timed test per group so a failure or delay names the group immediately.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFORMANCE_GROUPS, runHostConformance } from '#sdk/conformance';
@@ -9,6 +10,39 @@ import { pgEnv } from './support/pg-env.mjs';
 const key = (item) => `${item.group}/${item.id}`;
 const failures = (report) =>
   report.results.filter((item) => item.status === 'fail').map((item) => `${key(item)}: ${item.message}`);
+
+function logTiming(label, ms, extra = '') {
+  const line = `conformance-timing ${label} ${ms}ms${extra ? ` ${extra}` : ''}`;
+  console.log(line);
+}
+
+function assertGroupParity(group, sqlite, postgres) {
+  assert.deepEqual(failures(sqlite), [], `sqlite failed in group ${group}`);
+  assert.deepEqual(failures(postgres), [], `postgres failed in group ${group}`);
+  assert.deepEqual(
+    postgres.results.map(key),
+    sqlite.results.map(key),
+    `the hosts ran different cases in group ${group}`,
+  );
+  assert.deepEqual(
+    postgres.results.map((item) => item.status),
+    sqlite.results.map((item) => item.status),
+    `the hosts disagreed on outcomes in group ${group}`,
+  );
+  assert.ok(postgres.results.length > 0, `no case ran for the group ${group}`);
+  assert.ok(
+    postgres.results.every((item) => item.group === group),
+    `results escaped the requested group ${group}`,
+  );
+  const skipped = postgres.results
+    .filter((item) => item.status === 'skipped')
+    .map((item) => `${key(item)}: ${item.message}`);
+  for (const item of postgres.results) {
+    if (item.status === 'skipped')
+      assert.ok(item.message.trim().length >= 5, `${key(item)} was skipped without a reason`);
+  }
+  assert.deepEqual(skipped, [], `group ${group} skipped cases`);
+}
 
 test('pgEnv reports not run with variable names only when unset', () => {
   const previous = {
@@ -44,40 +78,42 @@ test('tracer: one conformance group runs end to end on the PostgreSQL kernel', {
     t.skip(env.reason);
     return;
   }
+  const started = Date.now();
   const adapter = createPgKernelAdapter();
   const report = await runHostConformance(adapter, { only: ['load-and-refuse'] });
+  logTiming('tracer/load-and-refuse', Date.now() - started, `cases=${report.results.length}`);
   assert.deepEqual(failures(report), []);
   assert.equal(report.ok, true);
   assert.ok(report.results.length > 0);
   assert.ok(report.results.every((item) => item.group === 'load-and-refuse'));
 });
 
-test('SQLite and PostgreSQL kernels run the same cases with the same outcomes', { timeout: 3_600_000 }, async (t) => {
-  const env = pgEnv();
-  if (!env.ok) {
-    t.skip(env.reason);
-    return;
-  }
-  const sqlite = await runHostConformance(createKernelAdapter());
-  const postgres = await runHostConformance(createPgKernelAdapter());
-  assert.deepEqual(failures(sqlite), []);
-  assert.deepEqual(failures(postgres), []);
-  assert.deepEqual(postgres.results.map(key), sqlite.results.map(key), 'the hosts ran different cases');
-  assert.deepEqual(
-    postgres.results.map((item) => item.status),
-    sqlite.results.map((item) => item.status),
+for (const group of CONFORMANCE_GROUPS) {
+  test(
+    `parity: ${group} matches on sqlite and postgres`,
+    { timeout: 1_200_000 },
+    async (t) => {
+      const env = pgEnv();
+      if (!env.ok) {
+        t.skip(env.reason);
+        return;
+      }
+      const started = Date.now();
+      const sqliteStarted = Date.now();
+      const sqlite = await runHostConformance(createKernelAdapter(), { only: [group] });
+      const sqliteMs = Date.now() - sqliteStarted;
+      const postgresStarted = Date.now();
+      const postgres = await runHostConformance(createPgKernelAdapter(), { only: [group] });
+      const postgresMs = Date.now() - postgresStarted;
+      const totalMs = Date.now() - started;
+      const caseLines = postgres.results
+        .map((item) => `${item.id}:${item.status}:${item.ms ?? '?'}ms`)
+        .join(',');
+      logTiming(`parity/${group}`, totalMs, `sqlite=${sqliteMs}ms postgres=${postgresMs}ms cases=${caseLines}`);
+      assertGroupParity(group, sqlite, postgres);
+    },
   );
-  const seen = new Set(postgres.results.map((item) => item.group));
-  for (const group of CONFORMANCE_GROUPS) assert.ok(seen.has(group), `no case ran for the group ${group}`);
-  const skipped = postgres.results
-    .filter((item) => item.status === 'skipped')
-    .map((item) => `${key(item)}: ${item.message}`);
-  for (const item of postgres.results) {
-    if (item.status === 'skipped')
-      assert.ok(item.message.trim().length >= 5, `${key(item)} was skipped without a reason`);
-  }
-  assert.deepEqual(skipped, []);
-});
+}
 
 test('negative control: a postgres adapter that hides audit rows fails the capability group', {
   timeout: 600000,
@@ -87,12 +123,14 @@ test('negative control: a postgres adapter that hides audit rows fails the capab
     t.skip(env.reason);
     return;
   }
+  const started = Date.now();
   const base = createPgKernelAdapter();
   const broken = {
     name: 'kernel-postgres-without-audit',
     create: async (options) => ({ ...(await base.create(options)), audit: () => [] }),
   };
   const report = await runHostConformance(broken, { only: ['capabilities'] });
+  logTiming('negative-control/capabilities', Date.now() - started);
   assert.equal(report.ok, false);
   assert.ok(report.results.some((item) => item.status === 'fail' && item.id.includes('denied-and-audited')));
 });
