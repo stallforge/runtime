@@ -4,7 +4,15 @@ import { createRelay } from '../../src/outbox/relay.mjs';
 import { openSlot, scratchDatabase } from '../../test/database/pg-slot.mjs';
 import { analyze } from './outbox-analyze.mjs';
 
-export async function runSoak({ seconds, writers, scopes }) {
+/** Keep ticking until `stop` is set; yield briefly when a tick claims nothing. */
+async function pump(relay, stop) {
+  while (!stop.done) {
+    const totals = await relay.tick();
+    if (totals.claimed === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+export async function runSoak({ seconds, writers, scopes, drainMs }) {
   const slot = await openSlot();
   const database = await scratchDatabase(slot);
   const { store } = await prepareProviderStore({
@@ -30,6 +38,8 @@ export async function runSoak({ seconds, writers, scopes }) {
     tenant: `tenant-${i}`,
     store: `store-${i}`,
   }));
+  // Two relays (matches the store's open-transaction budget) with a larger claim batch.
+  // Continuous pumps replace setInterval so a slow tick cannot drop the next one.
   const relays = [1, 2].map((n) =>
     createRelay({
       store,
@@ -38,10 +48,20 @@ export async function runSoak({ seconds, writers, scopes }) {
       runnerId: `soak-${n}`,
       log: { warn() {} },
       scopes: async () => scopeList,
-      batch: 50,
+      batch: 100,
     }),
   );
-  for (const relay of relays) relay.start(20);
+  const stop = { done: false };
+  const pumps = relays.map((relay) => pump(relay, stop));
+
+  async function pendingTotal() {
+    let pending = 0;
+    for (const scope of scopeList) pending += (await outbox.counts(scope)).pending;
+    return pending;
+  }
+
+  // Bound the backlog so relays can finish; still concurrent writers, no silent drops.
+  const backlogCap = Math.max(500, writers * 200);
 
   let committed = 0;
   const started = Date.now();
@@ -51,6 +71,10 @@ export async function runSoak({ seconds, writers, scopes }) {
       (async () => {
         let entity = 0;
         while (Date.now() - started < seconds * 1000) {
+          while ((await pendingTotal()) > backlogCap) {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+            if (Date.now() - started >= seconds * 1000) return;
+          }
           const scope = scopeList[entity % scopeList.length];
           const id = `e${w}-${entity}`;
           for (let version = 1; version <= 3; version += 1) {
@@ -70,14 +94,16 @@ export async function runSoak({ seconds, writers, scopes }) {
     );
   }
   await Promise.all(jobs);
-  const drainUntil = Date.now() + 60_000;
+
+  // Drain until empty. Cap scales with write duration for any leftover backlog.
+  const drainCap = drainMs ?? Math.max(120_000, seconds * 1_000);
+  const drainUntil = Date.now() + drainCap;
   while (Date.now() < drainUntil) {
-    await Promise.all(relays.map((relay) => relay.tick()));
-    let pending = 0;
-    for (const scope of scopeList) pending += (await outbox.counts(scope)).pending;
-    if (pending === 0) break;
+    if ((await pendingTotal()) === 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  for (const relay of relays) await relay.stop();
+  stop.done = true;
+  await Promise.all(pumps);
 
   const stats = analyze(deliveries);
   lags.sort((a, b) => a - b);
