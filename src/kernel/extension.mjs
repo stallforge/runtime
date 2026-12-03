@@ -29,7 +29,23 @@ export function createKernelExtension({ limits, audit, log, getLoader, store, st
       pending.delete(plugin);
     }
   }
-  const guard = createKernelGuard({ limits, timers: /** @type {any} */ (timers), log, onOpen: onBreaker });
+  const guard = createKernelGuard({
+    limits,
+    timers: /** @type {any} */ (timers),
+    log,
+    onOpen: onBreaker,
+    exempt: (name) => {
+      try {
+        const loader = getLoader();
+        const manifest = loader?.manifestOf?.(name) ?? loader?.core?.manifestOf?.(name) ?? null;
+        if (manifest === null) return false;
+        if (manifest.type === 'database') return true;
+        return (manifest.slots ?? []).some((claim) => claim.slot === 'database');
+      } catch {
+        return false;
+      }
+    },
+  });
   /** @type {{ admin: ReturnType<typeof createPluginAdmin>, features: ReturnType<typeof createFeatureRegistry> } | null} */
   let services = null;
 

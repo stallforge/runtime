@@ -33,7 +33,7 @@ export async function bootWithDatabase(t, { dir = tempDir(t), dbEnabled = true }
     ]),
   );
   const masterKey = `ktest:${randomBytes(32).toString('base64')}`;
-  return boot(t, {
+  const started = await boot(t, {
     dir,
     env: { ...variable('MASTER_KEY', masterKey), ...variable('GATE_DRAIN_MS', '5000') },
     imageDir,
@@ -45,4 +45,5 @@ export async function bootWithDatabase(t, { dir = tempDir(t), dbEnabled = true }
         scope: context.scope,
       }),
   });
+  return { ...started, imageDir, masterKey };
 }

@@ -75,7 +75,9 @@ function errorResult(error, requestId) {
   return { status: error.status, headers: error.headers, body };
 }
 
-function buildResponse(result, { requestId, versionHeaders, isPublic, replayed }) {
+/** @param {{ requestId: string, versionHeaders: Record<string, string>, isPublic: boolean, replayed: boolean, warningList?: string[] }} meta */
+function buildResponse(result, meta) {
+  const { requestId, versionHeaders, isPublic, replayed, warningList = /** @type {string[]} */ ([]) } = meta;
   const headers = new Headers();
   for (const [name, value] of Object.entries(result.headers ?? {})) {
     const lower = name.toLowerCase();
@@ -89,6 +91,9 @@ function buildResponse(result, { requestId, versionHeaders, isPublic, replayed }
   headers.set('x-request-id', requestId);
   for (const [name, value] of Object.entries(versionHeaders)) headers.set(name, value);
   if (replayed) headers.set('idempotent-replayed', 'true');
+  if (Array.isArray(warningList) && warningList.length > 0) {
+    headers.set('x-instance-warnings', warningList.join(','));
+  }
   /** @type {string | null} */
   let payload = null;
   if (result.status !== 204 && result.status !== 304 && result.text !== undefined) {
@@ -121,6 +126,7 @@ export function createRouteLayer(options = {}) {
     clientIp = (_request, env) => env?.incoming?.socket?.remoteAddress ?? null,
     publicLimit = null,
     requestScope = null,
+    warnings = null,
   } = options;
   if (typeof getStage !== 'function') throw new TypeError('createRouteLayer needs getStage()');
   if (typeof authorize !== 'function')
@@ -345,11 +351,20 @@ export function createRouteLayer(options = {}) {
   }
 
   function conclude(result, { request, requestId, route, state, startedAt }) {
+    /** @type {string[]} */
+    let warningList = [];
+    try {
+      const listed = typeof warnings === 'function' ? warnings() : [];
+      warningList = Array.isArray(listed) ? listed.map(String) : [];
+    } catch {
+      warningList = [];
+    }
     const response = buildResponse(result, {
       requestId,
       versionHeaders: state.versionHeaders,
       isPublic: route?.policy?.public === true,
       replayed: state.replayed,
+      warningList,
     });
     const seconds = (performance.now() - startedAt) / 1000;
     const templated = route?.path ?? 'unmatched';
