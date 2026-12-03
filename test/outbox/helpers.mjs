@@ -7,7 +7,7 @@ import { createOutbox } from '../../src/outbox/outbox.mjs';
 import { createRelay } from '../../src/outbox/relay.mjs';
 import { prepareSystemStore } from '../../src/store/index.mjs';
 import { PLATFORM_SCOPE } from '../../src/tenancy/scope.mjs';
-import { openSlot, pgAvailable, scratchDatabase, skipPg } from '../database/pg-slot.mjs';
+import { dropDatabase, openSlot, pgAvailable, scratchDatabase, skipPg } from '../database/pg-slot.mjs';
 
 export { pgAvailable, skipPg };
 
@@ -41,18 +41,7 @@ export async function openPostgresStore(t) {
     await slot.close().catch(() => {});
     const cleaner = await openSlot();
     try {
-      await cleaner.call('query', {
-        connection: {
-          runtime_url: process.env.PG_TEST_URL,
-          owner_url: process.env.PG_TEST_URL,
-          pooled: false,
-          tls_mode: 'plain-local',
-        },
-        role: 'owner',
-        sql: `DROP DATABASE IF EXISTS "${database.name}" WITH (FORCE)`,
-        params: [],
-        mode: 'run',
-      });
+      await dropDatabase(cleaner, database.name);
     } finally {
       await cleaner.close();
     }

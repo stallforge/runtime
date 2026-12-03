@@ -1,8 +1,8 @@
-// Shared PostgreSQL data-backend harness: scratch DB, runtime role, kitchen-sink declare.
-import { randomBytes } from 'node:crypto';
+// Shared PostgreSQL data-backend harness: template clone, shared runtime role, kitchen-sink declare.
 import kitchenSink from '#contracts/fixtures/plugins/kitchen-sink/plugin.json' with { type: 'json' };
 import { createPostgresDataBackend } from '../../src/data/postgres-backend.mjs';
-import { openSlot, pgAvailable, scratchDatabase } from '../database/pg-slot.mjs';
+import { dropDatabase, openSlot, pgAvailable, scratchDatabase } from '../database/pg-slot.mjs';
+import { sharedRuntimeRole, templateFor } from '../support/pg-template.mjs';
 
 export { pooledAvailable, skipPooled } from '../database/pg-slot.mjs';
 
@@ -30,15 +30,14 @@ const withDatabase = (url, name) => {
 };
 
 /**
- * Opens a Postgres data backend on a scratch database. Closes, drops the role and DB when the test ends.
+ * Opens a Postgres data backend on a scratch database. Closes and drops the clone when the test ends.
  * @param {import('node:test').TestContext} t
- * @param {{ rowLevelSecurity?: boolean }} [options]
+ * @param {{ rowLevelSecurity?: boolean, template?: 'declared' | 'none' | { key: string, build: (name: string) => Promise<void> } }} [options]
  */
-export async function openPgBackend(t, { rowLevelSecurity = true } = {}) {
+export async function openPgBackend(t, { rowLevelSecurity = true, template = 'declared' } = {}) {
   if (!pgDataAvailable.ok) throw new Error(pgDataAvailable.reason);
 
   const slot = await openSlot();
-  const database = await scratchDatabase(slot);
   const admin = {
     runtime_url: adminUrl(),
     owner_url: adminUrl(),
@@ -49,20 +48,28 @@ export async function openPgBackend(t, { rowLevelSecurity = true } = {}) {
   const adminSql = (sql, params = []) =>
     slot.call('query', { connection: admin, role: 'owner', sql, params, mode: 'run' });
 
-  let runtimeRole = null;
-  let runtimePassword = null;
+  const useTemplate = template !== 'none';
+  const templateInfo = useTemplate ? await templateFor(rowLevelSecurity, template) : null;
+  const database = templateInfo
+    ? await scratchDatabase(slot, { template: templateInfo.name })
+    : await scratchDatabase(slot);
+
+  const role = await sharedRuntimeRole();
+  let runtimeRole = role?.name ?? null;
+  const runtimePassword = role?.password ?? null;
   let runtimeUrl = runtimeUrlEnv();
-  let createdRole = false;
 
   if (runtimeUrl === '') {
-    runtimeRole = `rt_${randomBytes(6).toString('hex')}`;
-    runtimePassword = randomBytes(18).toString('base64url');
-    await adminSql(`CREATE ROLE "${runtimeRole}" LOGIN PASSWORD '${runtimePassword.replace(/'/g, "''")}'`);
-    await adminSql(`GRANT CONNECT ON DATABASE "${database.name}" TO "${runtimeRole}"`);
-    createdRole = true;
-    runtimeUrl = withUser(withDatabase(adminUrl(), database.name), runtimeRole, runtimePassword);
+    if (!role) {
+      runtimeUrl = withDatabase(runtimeUrlEnv(), database.name);
+    } else {
+      // Process-owned shared role; not dropped per test.
+      await adminSql(`GRANT CONNECT ON DATABASE "${database.name}" TO "${runtimeRole}"`).catch(() => undefined);
+      runtimeUrl = withUser(withDatabase(adminUrl(), database.name), runtimeRole, runtimePassword);
+    }
   } else {
     runtimeUrl = withDatabase(runtimeUrl, database.name);
+    runtimeRole = null;
   }
 
   const ownerUrl = withDatabase(adminUrl(), database.name);
@@ -74,54 +81,33 @@ export async function openPgBackend(t, { rowLevelSecurity = true } = {}) {
     local: true,
   };
 
+  // On a clone the tables already exist; skip migrate while declare fills the in-memory registry.
+  let suppressMigrate = Boolean(templateInfo);
   const call = (handler, input) => slot.call(handler, { role: 'runtime', ...input, connection });
   const ownerCall = (handler, input) => {
-    const role = handler === 'query' || handler === 'begin' || handler === 'migrate' ? 'owner' : 'runtime';
-    return slot.call(handler, { ...input, connection, role });
+    if (suppressMigrate && handler === 'migrate') return Promise.resolve({});
+    const r = handler === 'query' || handler === 'begin' || handler === 'migrate' ? 'owner' : 'runtime';
+    return slot.call(handler, { ...input, connection, role: r });
   };
 
-  // Ensure the runtime role can use the schema once tables exist; migrate also grants per-table.
   await adminSql(`GRANT USAGE ON SCHEMA public TO "${runtimeRole ?? 'PUBLIC'}"`).catch(() => undefined);
 
   const backend = createPostgresDataBackend({ call, ownerCall, rowLevelSecurity });
-  await backend.declare(PLUGIN, kitchenSink.tables);
-
-  if (createdRole && runtimeRole) {
-    await ownerCall('query', {
-      sql: `SELECT 1 FROM grant_runtime_role(?) AS granted`,
-      params: [runtimeRole],
-      mode: 'one',
-    }).catch(async () => {
-      // grant_runtime_role may not exist until the postgres migration step; grant tables directly.
-      await adminSql(
-        `DO $$ DECLARE r record; BEGIN FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = current_schema() LOOP EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO %I', r.tablename, '${runtimeRole}'); END LOOP; END $$`,
-      );
-    });
+  if (useTemplate) {
+    await backend.declare(PLUGIN, kitchenSink.tables);
+    suppressMigrate = false;
   }
+  // template === 'none': leave unmigrated; callers that need tables declare themselves.
 
+  let cleaned = false;
   const cleanup = async () => {
+    if (cleaned) return;
+    cleaned = true;
     await backend.close().catch(() => {});
     await slot.close().catch(() => {});
     const cleaner = await openSlot();
     try {
-      if (createdRole && runtimeRole) {
-        await cleaner
-          .call('query', {
-            connection: admin,
-            role: 'owner',
-            sql: `DROP ROLE IF EXISTS "${runtimeRole}"`,
-            params: [],
-            mode: 'run',
-          })
-          .catch(() => {});
-      }
-      await cleaner.call('query', {
-        connection: admin,
-        role: 'owner',
-        sql: `DROP DATABASE IF EXISTS "${database.name}" WITH (FORCE)`,
-        params: [],
-        mode: 'run',
-      });
+      await dropDatabase(cleaner, database.name);
     } finally {
       await cleaner.close();
     }
@@ -140,6 +126,7 @@ export async function openPgBackend(t, { rowLevelSecurity = true } = {}) {
     ownerCall,
     connection,
     runtimeRole,
+    databaseName: database.name,
     adminCall: (handler, input) => slot.call(handler, { ...input, connection: admin, role: 'owner' }),
     cleanup,
   };

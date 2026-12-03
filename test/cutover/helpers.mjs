@@ -20,7 +20,8 @@ import {
 import { createAnchorStore } from '../../src/store/retired-store.mjs';
 import { grantRuntimeRole } from '../../src/tenancy/grants.mjs';
 import { runScoped, TENANT_WIDE_STORE } from '../../src/tenancy/scope.mjs';
-import { openSlot, pgAvailable, scratchDatabase, skipPg } from '../database/pg-slot.mjs';
+import { dropDatabase, openSlot, pgAvailable, scratchDatabase, skipPg } from '../database/pg-slot.mjs';
+import { sharedRuntimeRole } from '../support/pg-template.mjs';
 
 export { pgAvailable, skipPg };
 
@@ -279,6 +280,7 @@ export async function freshTarget(t) {
   if (!pgAvailable.ok) throw new Error(pgAvailable.reason);
 
   const slot = await openSlot();
+  // Cutover exercises migration itself: always start from an empty, unmigrated database.
   const database = await scratchDatabase(slot);
   const admin = {
     runtime_url: adminUrl(),
@@ -289,14 +291,23 @@ export async function freshTarget(t) {
   };
   const adminSql = (sql) => slot.call('query', { connection: admin, role: 'owner', sql, params: [], mode: 'run' });
 
-  const runtimeRole = `rt_${randomBytes(6).toString('hex')}`;
-  const runtimePassword = randomBytes(18).toString('base64url');
-  await adminSql(`CREATE ROLE "${runtimeRole}" LOGIN PASSWORD '${runtimePassword.replace(/'/g, "''")}'`);
-  await adminSql(`GRANT CONNECT ON DATABASE "${database.name}" TO "${runtimeRole}"`);
-  await adminSql(`GRANT USAGE, CREATE ON SCHEMA public TO "${runtimeRole}"`).catch(() => undefined);
+  const shared = await sharedRuntimeRole();
+  let runtimeRole;
+  let runtimePassword;
+  let runtimeUrl;
+  if (shared) {
+    runtimeRole = shared.name;
+    runtimePassword = shared.password;
+    await adminSql(`GRANT CONNECT ON DATABASE "${database.name}" TO "${runtimeRole}"`);
+    await adminSql(`GRANT USAGE, CREATE ON SCHEMA public TO "${runtimeRole}"`).catch(() => undefined);
+    runtimeUrl = withUser(withDatabase(adminUrl(), database.name), shared.name, shared.password);
+  } else {
+    runtimeRole = null;
+    runtimePassword = null;
+    runtimeUrl = withDatabase(process.env.PG_TEST_RUNTIME_URL, database.name);
+  }
 
   const ownerUrl = withDatabase(adminUrl(), database.name);
-  const runtimeUrl = withUser(withDatabase(adminUrl(), database.name), runtimeRole, runtimePassword);
   const connection = {
     runtime_url: runtimeUrl,
     owner_url: ownerUrl,
@@ -328,46 +339,10 @@ export async function freshTarget(t) {
 
   const cleanup = async () => {
     await slot.close().catch(() => {});
-    // Prefer a quiet drop after pools close; FORCE only if the soft drop fails.
-    // Retry soft drop — pool.end() can return before Postgres releases the backend.
     const cleaner = await openSlot();
     try {
-      let soft = false;
-      // pool.end() can return before Postgres releases backends; wait longer on busy CI.
-      for (let attempt = 0; attempt < 25 && !soft; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        soft = await cleaner
-          .call('query', {
-            connection: admin,
-            role: 'owner',
-            sql: `DROP DATABASE IF EXISTS "${database.name}"`,
-            params: [],
-            mode: 'run',
-          })
-          .then(() => true)
-          .catch(() => false);
-      }
-      if (!soft) {
-        await cleaner
-          .call('query', {
-            connection: admin,
-            role: 'owner',
-            sql: `DROP DATABASE IF EXISTS "${database.name}" WITH (FORCE)`,
-            params: [],
-            mode: 'run',
-          })
-          .catch(() => {});
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      await cleaner
-        .call('query', {
-          connection: admin,
-          role: 'owner',
-          sql: `DROP ROLE IF EXISTS "${runtimeRole}"`,
-          params: [],
-          mode: 'run',
-        })
-        .catch(() => {});
+      await dropDatabase(cleaner, database.name);
+      // Shared process role is dropped at process end, not per test.
     } finally {
       await cleaner.close().catch(() => {});
     }

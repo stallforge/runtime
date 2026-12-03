@@ -29,6 +29,9 @@ let createdDatabases = 0;
 let clonedDatabases = 0;
 
 export const dbCounters = () => ({ created: createdDatabases, cloned: clonedDatabases });
+export const noteCreatedDatabase = () => {
+  createdDatabases += 1;
+};
 export const noteClonedDatabase = () => {
   clonedDatabases += 1;
 };
@@ -81,13 +84,22 @@ const withDatabase = (url, name) => {
 };
 const describe = (url, pooled) => ({ runtime_url: url, owner_url: url, pooled, tls_mode: 'plain-local' });
 
-/** Creates a scratch database; drop() removes it. `connection` is direct; `pooledConnection` goes through the pooler. */
-export async function scratchDatabase(slot) {
-  const name = `rt_${randomBytes(6).toString('hex')}`;
+/**
+ * Creates a scratch database; drop() removes it. `connection` is direct; `pooledConnection` goes through the pooler.
+ * Pass `{ template }` to clone an existing database (file copy) instead of creating empty.
+ * Pass `{ name }` to use a fixed database name (template builds).
+ */
+export async function scratchDatabase(slot, { template, name: fixedName } = {}) {
+  const name = fixedName ?? `rt_${randomBytes(6).toString('hex')}`;
   const admin = describe(adminUrl, false);
   const sql = (text) => slot.call('query', { connection: admin, role: 'owner', sql: text, params: [], mode: 'run' });
-  await sql(`CREATE DATABASE "${name}"`);
-  createdDatabases += 1;
+  if (template) {
+    await sql(`CREATE DATABASE "${name}" TEMPLATE "${template}"`);
+    clonedDatabases += 1;
+  } else {
+    await sql(`CREATE DATABASE "${name}"`);
+    createdDatabases += 1;
+  }
   return {
     name,
     connection: describe(withDatabase(adminUrl, name), false),
@@ -95,12 +107,20 @@ export async function scratchDatabase(slot) {
     drop: async () => {
       // End this slot's pools first so FORCE is rarely needed (avoids 57P01 on live clients).
       await slot.call('close', {}).catch(() => {});
-      const soft = await sql(`DROP DATABASE IF EXISTS "${name}"`)
-        .then(() => true)
-        .catch(() => false);
-      if (!soft) await sql(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`).catch(() => {});
+      await dropDatabase(slot, name);
     },
   };
+}
+
+/** Plain DROP first; forced DROP only when sessions remain. */
+export async function dropDatabase(slot, name) {
+  const admin = describe(adminUrl, false);
+  const sql = (text) => slot.call('query', { connection: admin, role: 'owner', sql: text, params: [], mode: 'run' });
+  const soft = await sql(`DROP DATABASE IF EXISTS "${name}"`)
+    .then(() => true)
+    .catch(() => false);
+  if (!soft) await sql(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`).catch(() => {});
+  return soft;
 }
 
 /** Opens a provider store on a fresh scratch database; everything is closed and dropped when the test ends. */
@@ -132,11 +152,5 @@ export async function newProviderStore(t, options = {}) {
 }
 
 async function scratchDatabaseDrop(slot, name) {
-  await slot.call('query', {
-    connection: describe(adminUrl, false),
-    role: 'owner',
-    sql: `DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`,
-    params: [],
-    mode: 'run',
-  });
+  await dropDatabase(slot, name);
 }
