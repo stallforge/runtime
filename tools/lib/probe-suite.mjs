@@ -46,7 +46,8 @@ export async function runDataSuite({ handlers, connection }) {
         await backend.declare(PLUGIN, kitchenSink.tables);
         const runtimeRole = (() => {
           try {
-            return decodeURIComponent(new URL(connection.runtime_url).username);
+            const url = /** @type {{ runtime_url?: string }} */ (connection).runtime_url;
+            return url ? decodeURIComponent(new URL(url).username) : null;
           } catch {
             return null;
           }
