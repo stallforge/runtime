@@ -115,6 +115,13 @@ function loaderOptions(context, limits) {
 }
 
 export function createPgKernelAdapter() {
+  /** @type {Set<string>} */
+  const seenGroups = new Set();
+  const wouldUseFresh = (group) => process.env.CONFORMANCE_FRESH === '1' || !group || !seenGroups.has(group);
+  const markGroupSeen = (group) => {
+    if (group) seenGroups.add(group);
+  };
+
   const envCheck = pgEnv();
   if (!envCheck.ok) {
     const reason = envCheck.reason;
@@ -124,26 +131,20 @@ export function createPgKernelAdapter() {
         throw Object.assign(new Error(reason), { code: 'pg_not_run' });
       },
       notRun: reason,
-      wouldUseFresh: () => true,
-      markGroupSeen: () => {},
+      wouldUseFresh,
+      markGroupSeen,
     };
   }
-  /** @type {Set<string>} */
-  const seenGroups = new Set();
   /** @type {Map<string, Awaited<ReturnType<typeof buildSnapshot>>>} */
   const snapshots = new Map();
   const slot = pickSlot();
   const snapshotRoot = path.join(os.tmpdir(), `conf-adapt-${process.pid}-${slot}`);
   fs.mkdirSync(snapshotRoot, { recursive: true });
 
-  const wouldUseFresh = (group) => process.env.CONFORMANCE_FRESH === '1' || !group || !seenGroups.has(group);
-
   return {
     name: 'kernel-postgres',
     wouldUseFresh,
-    markGroupSeen: (group) => {
-      if (group) seenGroups.add(group);
-    },
+    markGroupSeen,
     async create({ limits, group = null, id: _id } = {}) {
       const hooks = [];
       const timer = createPhaseTimer();

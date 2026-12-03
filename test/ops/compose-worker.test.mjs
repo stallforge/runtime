@@ -22,8 +22,8 @@ test('compose keeps app unchanged and adds a worker profile service', () => {
   assert.match(text, /src\/ops\/healthcheck\.mjs/);
   assert.match(text, /^\s+-\s+worker$/m);
   assert.match(text, /image: \$\{RUNTIME_IMAGE:-runtime:local\}/);
-  // Worker publishes no ports.
-  const workerBlock = text.split(/\n {2}worker:\n/)[1] ?? '';
+  // Worker publishes no ports (stop at the next top-level service).
+  const workerBlock = (text.split(/\n {2}worker:\n/)[1] ?? '').split(/\n {2}[a-zA-Z]/)[0] ?? '';
   assert.doesNotMatch(workerBlock, /^\s+ports:/m);
   // App still publishes loopback.
   assert.match(text, /127\.0\.0\.1:\$\{RUNTIME_PORT:-8080\}:8080/);

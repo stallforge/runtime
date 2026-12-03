@@ -127,26 +127,17 @@ test('ci shape: verify, shards, parallel jobs, concurrency, timeouts, and ci-ok 
 
   const gate = blocks['ci-ok'];
   assert.ok(gate.includes('if: always()'));
-  const needMatch = /needs:\s*\[([^\]]+)\]/s.exec(gate) || /needs:\s*\n((?:\s+-\s+[a-z0-9-]+\n?)+)/.exec(gate);
-  assert.ok(needMatch, 'ci-ok needs list');
-  const needed = [...gate.matchAll(/(?:^|\n)\s+(?:-\s+)?([a-z0-9-]+)(?=,|\n|\s*\])/g)]
-    .map((m) => m[1])
-    .filter((n) => n !== 'always' && required.includes(n) && n !== 'ci-ok');
-  // Parse needs from the YAML list form used in the workflow.
-  const needsFromYaml = [...gate.matchAll(/^\s{6,8}([a-z0-9-]+),?\s*$/gm)].map((m) => m[1]);
+  const bracket = /needs:\s*\[([^\]]+)\]/s.exec(gate);
+  assert.ok(bracket, 'ci-ok needs list');
   const needsSet = new Set(
-    needsFromYaml.length > 0
-      ? needsFromYaml
-      : [
-          ...gate.matchAll(
-            /\b(plan|verify|postgres|postgres-worker|scope-two-tenant|outbox-soak|crash-matrix|n1|image)\b/g,
-          ),
-        ].map((m) => m[1]),
+    bracket[1]
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean),
   );
   for (const name of required.filter((n) => n !== 'ci-ok')) {
     assert.ok(needsSet.has(name), `ci-ok needs ${name}`);
   }
-  assert.ok(needed.length >= 0);
 
   assert.ok(ci.includes('if: always()') && ci.includes('upload-artifact'));
   assert.ok(ci.includes('POSTGRES_HOST_AUTH_METHOD: trust'));
