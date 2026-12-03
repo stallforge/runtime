@@ -40,7 +40,9 @@
     "test/cutover/tracer.test.mjs": 21000,
     "test/kernel/boot-postgres.test.mjs": 26000,
     "test/kernel/cutover-kernel.test.mjs": 15000,
-    "test/conformance-pg.test.mjs": 2489000,
+    "test/conformance-pg.test.mjs": 60000,
+    "test/conformance-pg-group.test.mjs": 90000,
+    "test/conformance-pg-merge.test.mjs": 15000,
     "test/ops/healthcheck-worker.test.mjs": 25000,
     "test/worker/consumers.test.mjs": 53000,
     "test/worker/follow.test.mjs": 53000,
@@ -51,13 +53,6 @@
     "test/worker/shutdown.test.mjs": 28000,
     "test/worker/tracer.test.mjs": 24000
   },
-  "skip": [
-    "test/conformance-pg.test.mjs"
-  ],
-  "recorded": {
-    "test/conformance-pg.test.mjs": {
-      "ms": 1658851,
-      "note": "from prior full test:pg (~27.6 min of ~32.1 min total); owned by the next speed plan"
-    }
-  }
+  "skip": [],
+  "recorded": {}
 }

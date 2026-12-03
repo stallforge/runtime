@@ -3,17 +3,18 @@
  * Lists test files for `npm run test:pg`.
  *
  * Whitelist only suites that need a live PostgreSQL server. Parallel files share
- * one Node process; serial files run after, concurrency 1. Worker suites run via
- * `test:pg:worker`.
+ * one Node process; serial files run after, concurrency 1. Conformance groups each
+ * run in their own process on a slot database, then the merge file runs last.
+ * Worker suites run via `test:pg:worker`.
  *
  * Group evidence (markers → serial): process.env mutation of PG_* that other files
- * read; long-running conformance that dominates wall time and opens many connections.
- * Everything else is parallel (scratch DBs are pid/random-suffixed; advisory locks
- * are database-scoped; workers stay in the worker list).
+ * read; the merge file must see every group result. Everything else is parallel
+ * (scratch DBs are pid/random-suffixed; advisory locks are database-scoped).
  */
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { CONFORMANCE_GROUPS } from '@stallforge/plugin-sdk/conformance';
 
 /** Files safe to run together under --test-concurrency > 1. */
 const PARALLEL = [
@@ -57,7 +58,17 @@ const PARALLEL = [
 ];
 
 /** Files that must run alone (env mutation or dominate/isolate). */
-const SERIAL = ['test/database/provider-contract.test.mjs', 'test/conformance-pg.test.mjs'];
+const SERIAL = [
+  'test/database/provider-contract.test.mjs',
+  'test/conformance-pg.test.mjs',
+  'test/conformance-pg-merge.test.mjs',
+];
+
+/** One entry per host-conformance group; the runner spawns each with CONFORMANCE_GROUP set. */
+export const CONFORMANCE = CONFORMANCE_GROUPS.map((group) => ({
+  group,
+  file: 'test/conformance-pg-group.test.mjs',
+}));
 
 const WORKER_FILES = [
   'test/ops/healthcheck-worker.test.mjs',
@@ -72,9 +83,14 @@ const WORKER_FILES = [
 ];
 
 /** Main list length (parallel + serial); grouping test locks this. */
-export const MAIN_FILE_COUNT = 39;
+export const MAIN_FILE_COUNT = 40;
 
-export const LISTS = { parallel: PARALLEL, serial: SERIAL, worker: WORKER_FILES };
+export const LISTS = {
+  parallel: PARALLEL,
+  serial: SERIAL,
+  worker: WORKER_FILES,
+  conformance: CONFORMANCE,
+};
 
 function assertPresent(list, label) {
   const missing = list.filter((file) => !existsSync(join(process.cwd(), file)));
@@ -97,7 +113,13 @@ function main() {
     assertPresent(PARALLEL, 'parallel');
     assertPresent(SERIAL, 'serial');
     assertPresent(WORKER_FILES, 'worker');
+    assertPresent([...new Set(CONFORMANCE.map((item) => item.file))], 'conformance');
     process.stdout.write(`${JSON.stringify(lists)}\n`);
+    return;
+  }
+
+  if (group === 'conformance') {
+    process.stdout.write(CONFORMANCE.map((item) => item.group).join(' '));
     return;
   }
 

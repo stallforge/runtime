@@ -161,6 +161,35 @@ export function createPgKernelAdapter() {
       let instanceEnv;
       if (fresh) {
         // Full cutover into the fixed slot name (boot record seals this URL).
+        // Drop any leftover template from a prior process on this slot first.
+        {
+          const template = templateNameFor(slot);
+          const scrub = await openSlot();
+          try {
+            const scrubConn = {
+              runtime_url: process.env.PG_TEST_URL,
+              owner_url: process.env.PG_TEST_URL,
+              pooled: false,
+              tls_mode: 'plain-local',
+              local: true,
+            };
+            for (const name of [slot, template]) {
+              await scrub
+                .call('query', {
+                  connection: scrubConn,
+                  role: 'owner',
+                  sql: `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ? AND pid <> pg_backend_pid()`,
+                  params: [name],
+                  mode: 'all',
+                })
+                .catch(() => undefined);
+            }
+            await dropDatabase(scrub, template);
+            await dropDatabase(scrub, slot);
+          } finally {
+            await scrub.close().catch(() => {});
+          }
+        }
         const instance = await makeCommerceInstance(t, { databaseName: slot, keepDatabase: true });
         dataDir = instance.dataDir;
         imageDir = instance.imageDir;
@@ -442,7 +471,6 @@ export function createPgKernelAdapter() {
               await waitFor(
                 async () => {
                   try {
-                    const { openSlot } = await import('../database/pg-slot.mjs');
                     const handle = await openSlot();
                     try {
                       const found = await handle.call('query', {
@@ -458,7 +486,26 @@ export function createPgKernelAdapter() {
                         params: [slot],
                         mode: 'one',
                       });
-                      return Number(found.rows?.[0]?.n ?? 0) === 0;
+                      const n = Number(found.rows?.[0]?.n ?? 0);
+                      if (n > 0) {
+                        await handle
+                          .call('query', {
+                            connection: {
+                              runtime_url: process.env.PG_TEST_URL,
+                              owner_url: process.env.PG_TEST_URL,
+                              pooled: false,
+                              tls_mode: 'plain-local',
+                              local: true,
+                            },
+                            role: 'owner',
+                            sql: `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ? AND pid <> pg_backend_pid()`,
+                            params: [slot],
+                            mode: 'all',
+                          })
+                          .catch(() => undefined);
+                        return false;
+                      }
+                      return true;
                     } finally {
                       await handle.close().catch(() => {});
                     }
@@ -466,7 +513,7 @@ export function createPgKernelAdapter() {
                     return true;
                   }
                 },
-                { timeout: 5000, interval: 10, description: `pools ended on ${slot}` },
+                { timeout: 3000, interval: 10, description: `pools ended on ${slot}` },
               ).catch(() => undefined);
               for (const fn of [...hooks].reverse()) {
                 try {

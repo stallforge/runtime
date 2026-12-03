@@ -195,6 +195,13 @@ export async function restoreSlot({ slot, template, snapshotDir, dataDir, imageD
     for (const pid of pids) {
       await adminQuery(handle, 'SELECT pg_terminate_backend(?)', [pid], 'run').catch(() => undefined);
     }
+    // Also end any other backends on this slot (kernel pools are not in the owned set).
+    await adminQuery(
+      handle,
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ? AND pid <> pg_backend_pid()`,
+      [slot],
+      'all',
+    ).catch(() => undefined);
     // Drop plain first; forced only as fallback.
     const soft = await adminQuery(handle, `DROP DATABASE IF EXISTS "${slot}"`)
       .then(() => true)
