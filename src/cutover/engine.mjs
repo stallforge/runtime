@@ -46,7 +46,13 @@ export function createCutover({
   };
   const note = (/** @type {string} */ action, /** @type {Record<string, unknown>} */ details) =>
     audit
-      ?.recordNow({ actor: { type: 'system', id: 'cutover' }, action, target: 'database', outcome: 'ok', details })
+      ?.recordNow({
+        actor: { type: 'system', id: 'cutover' },
+        action,
+        target: 'database',
+        outcome: action.endsWith('.failed') ? 'failure' : 'success',
+        details,
+      })
       .catch((error) => logger?.warn?.('cutover_audit_failed', { error }));
 
   /**
@@ -211,6 +217,10 @@ export function createCutover({
       throw failure;
     } finally {
       release?.();
+      // After a successful flip the live runtime store shares this plugin module's
+      // pools; ownerStore.close() calls slot close → closeAll and would drop the
+      // commerce connections. Keep the target open until process shutdown
+      // (store.close). On failure, close so rollback/cleanup can DROP the target.
       if (!flipped) await target?.close?.().catch(() => {});
       running = false;
       await note(status.state === 'done' ? 'database.cutover.finished' : 'database.cutover.failed', {
