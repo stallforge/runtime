@@ -25,23 +25,16 @@ export function createRelay({
   }
 
   async function remember(scope, id, subscribers) {
-    try {
-      await runScoped(store, scope, async (tx) => {
-        for (const subscriber of subscribers) {
-          const known = await tx.get('SELECT 1 AS one FROM processed_events WHERE subscriber = ? AND event_id = ?', [
-            subscriber,
-            id,
-          ]);
-          if (known === null)
-            await tx.run(
-              'INSERT INTO processed_events (tenant_id, store_id, subscriber, event_id, processed_at) VALUES (?, ?, ?, ?, ?)',
-              [scope.tenant, scope.store, subscriber, id, nowIso(clock())],
-            );
-        }
-      });
-    } catch (error) {
-      if (/** @type {{ code?: string }} */ (error)?.code !== 'store_unique') throw error;
-    }
+    await runScoped(store, scope, async (tx) => {
+      for (const subscriber of subscribers) {
+        await tx.run(
+          `INSERT INTO processed_events (tenant_id, store_id, subscriber, event_id, processed_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (tenant_id, store_id, subscriber, event_id) DO NOTHING`,
+          [scope.tenant, scope.store, subscriber, id, nowIso(clock())],
+        );
+      }
+    });
   }
 
   async function deliverOne(scope, row) {
@@ -52,31 +45,50 @@ export function createRelay({
       source: row.source,
       emitted_at: row.created_at,
     };
-    const result = await events.deliver(envelope, { skip });
-    if (result.delivered.length > 0) await remember(scope, row.id, result.delivered);
-    if (result.failed.length === 0) {
-      await outbox.complete(scope, row.id);
-      return 'done';
+    let result;
+    try {
+      result = await events.deliver(envelope, { skip });
+      if (result.delivered.length > 0) await remember(scope, row.id, result.delivered);
+    } catch (error) {
+      const { dead } = await outbox.fail(scope, row, error?.code ?? 'relay_error', runnerId);
+      return dead ? 'dead' : 'retry';
     }
-    const { dead } = await outbox.fail(scope, row, result.failed[0].code);
-    return dead ? 'dead' : 'retry';
+    if (result.failed.length > 0) {
+      const { dead } = await outbox.fail(scope, row, result.failed[0].code, runnerId);
+      return dead ? 'dead' : 'retry';
+    }
+    try {
+      await outbox.complete(scope, row.id, runnerId);
+      return 'done';
+    } catch (error) {
+      log.warn('outbox_complete_failed', {
+        event: row.name,
+        code: /** @type {{ code?: string }} */ (error)?.code ?? 'complete_error',
+      });
+      return 'completion_retry';
+    }
   }
 
   async function tick() {
-    const totals = { claimed: 0, done: 0, retry: 0, dead: 0, errors: 0 };
+    const totals = { claimed: 0, done: 0, retry: 0, dead: 0, errors: 0, completion_retry: 0 };
     for (const scope of await scopes()) {
+      const before = await outbox.counts(scope).catch(() => ({ blocked: 0 }));
+      if ((before.blocked ?? 0) > 0) {
+        log.warn('outbox_entity_blocked', { blocked: before.blocked });
+      }
       const rows = await outbox.claim(scope, runnerId, batch);
       totals.claimed += rows.length;
       for (const row of rows) {
         try {
-          totals[await deliverOne(scope, row)] += 1;
+          const outcome = await deliverOne(scope, row);
+          totals[outcome] = (totals[outcome] ?? 0) + 1;
         } catch (error) {
           totals.errors += 1;
           log.warn('outbox_relay_failed', {
             event: row.name,
             code: /** @type {{ code?: string }} */ (error)?.code ?? 'relay_error',
           });
-          await outbox.fail(scope, row, 'relay_error').catch(() => undefined);
+          await outbox.fail(scope, row, 'relay_error', runnerId).catch(() => undefined);
         }
       }
     }

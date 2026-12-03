@@ -17,6 +17,32 @@ test('sqlite claim SQL does not use SKIP LOCKED', async (t) => {
   assert.notEqual(store.kind, 'postgres');
 });
 
+test('postgres concurrent claims never return the same id', { skip: skipPg }, async (t) => {
+  const store = await openPostgresStore(t);
+  const outbox = createOutbox({ store, options: { leaseMs: 30_000 } });
+  const ids = [];
+  for (let i = 0; i < 20; i += 1) {
+    ids.push(
+      await outbox.append(null, {
+        name: 'payment.status_changed',
+        payload: { i },
+        source: 'core',
+        scope,
+        entity: { type: 'pay', id: `c${i}`, version: 1 },
+      }),
+    );
+  }
+  const [a, b] = await Promise.all([outbox.claim(scope, 'r-a', 20), outbox.claim(scope, 'r-b', 20)]);
+  const seen = new Set();
+  for (const row of [...a, ...b]) {
+    assert.equal(seen.has(row.id), false, `duplicate claim ${row.id}`);
+    seen.add(row.id);
+  }
+  assert.equal(seen.size, ids.length);
+  assert.equal(a.every((row) => row.claimed_by === 'r-a'), true);
+  assert.equal(b.every((row) => row.claimed_by === 'r-b'), true);
+});
+
 test('postgres concurrent writers and relays finish every event in order', { skip: skipPg }, async (t) => {
   const store = await openPostgresStore(t);
   assert.equal(store.kind, 'postgres');

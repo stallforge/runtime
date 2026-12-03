@@ -44,8 +44,9 @@ test('worker housekeeping removes old done outbox, expired idempotency and old j
     scope: PLATFORM_SCOPE,
     entity: { type: 'house', id: 'fresh', version: 1 },
   });
-  await worker.kernel.services.outbox.complete(PLATFORM_SCOPE, oldEvent);
-  await worker.kernel.services.outbox.complete(PLATFORM_SCOPE, freshEvent);
+  await worker.kernel.services.outbox.claim(PLATFORM_SCOPE, 'housekeep', 10);
+  await worker.kernel.services.outbox.complete(PLATFORM_SCOPE, oldEvent, 'housekeep');
+  await worker.kernel.services.outbox.complete(PLATFORM_SCOPE, freshEvent, 'housekeep');
   await owner('UPDATE event_outbox SET done_at = ?, created_at = ? WHERE id = ?', [old, old, oldEvent]);
   await owner('UPDATE event_outbox SET done_at = ?, created_at = ? WHERE id = ?', [freshAt, freshAt, freshEvent]);
 

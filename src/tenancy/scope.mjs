@@ -19,6 +19,9 @@ export function normalizeScope(scope) {
   const store = scope?.store ?? null;
   if (tenant === null && store === null) return PLATFORM_SCOPE;
   if (tenant === null) throw new TenancyError('bad_scope', 'a store scope needs a tenant');
+  if (scope !== PLATFORM_SCOPE && tenant === PLATFORM_SCOPE.tenant) {
+    throw new TenancyError('bad_scope', 'the platform tenant id is reserved');
+  }
   const parts = store === null ? [tenant] : [tenant, store];
   for (const part of parts) {
     if (typeof part !== 'string' || !ID.test(part))

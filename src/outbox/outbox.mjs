@@ -27,6 +27,11 @@ const CLAIMABLE = `o.status = 'pending' AND o.available_at <= ? AND (o.claimed_u
     AND older.entity_type = o.entity_type AND older.entity_id = o.entity_id
     AND older.entity_version < o.entity_version AND older.status <> 'done')`;
 
+const BLOCKED = `o.status = 'pending'
+  AND EXISTS (SELECT 1 FROM event_outbox older WHERE older.tenant_id = o.tenant_id AND older.store_id = o.store_id
+    AND older.entity_type = o.entity_type AND older.entity_id = o.entity_id
+    AND older.entity_version < o.entity_version AND older.status <> 'done')`;
+
 export function createOutbox({ store, clock = () => new Date(), newId = defaultNewId, options = {} }) {
   const cfg = { ...DEFAULTS, ...options };
   const now = () => nowIso(clock());
@@ -89,32 +94,42 @@ export function createOutbox({ store, clock = () => new Date(), newId = defaultN
       const ids = found.map((row) => row.id);
       if (ids.length === 0) return [];
       const marks = ids.map(() => '?').join(', ');
-      await tx.run(`UPDATE event_outbox SET claimed_by = ?, claimed_until = ? WHERE id IN (${marks})`, [
-        runnerId,
-        later(cfg.leaseMs),
-        ...ids,
-      ]);
-      return tx.all(`SELECT ${COLUMNS} FROM event_outbox WHERE id IN (${marks}) ORDER BY created_at, id`, ids);
+      await tx.run(
+        `UPDATE event_outbox SET claimed_by = ?, claimed_until = ? WHERE id IN (${marks}) AND status = 'pending' AND (claimed_until IS NULL OR claimed_until <= ?)`,
+        [runnerId, later(cfg.leaseMs), ...ids, at],
+      );
+      return tx.all(
+        `SELECT ${COLUMNS} FROM event_outbox WHERE id IN (${marks}) AND claimed_by = ? ORDER BY created_at, id`,
+        [...ids, runnerId],
+      );
     });
   }
 
-  const complete = (scope, id) =>
+  const complete = (scope, id, runnerId) =>
     runScoped(store, scope, (tx) =>
       tx.run(
-        "UPDATE event_outbox SET status = 'done', done_at = ?, claimed_until = NULL WHERE id = ? AND status = 'pending'",
-        [now(), id],
+        "UPDATE event_outbox SET status = 'done', done_at = ?, claimed_until = NULL WHERE id = ? AND status = 'pending' AND claimed_by = ?",
+        [now(), id, runnerId],
       ),
     );
 
-  async function fail(scope, row, code) {
+  async function fail(scope, row, code, runnerId) {
     const attempts = Number(row.attempts) + 1;
     const dead = attempts >= cfg.maxAttempts;
-    await runScoped(store, scope, (tx) =>
+    const result = await runScoped(store, scope, (tx) =>
       tx.run(
-        "UPDATE event_outbox SET attempts = ?, status = ?, available_at = ?, claimed_by = NULL, claimed_until = NULL, last_error = ? WHERE id = ? AND status = 'pending'",
-        [attempts, dead ? 'dead' : 'pending', later(backoffMs(attempts, cfg)), String(code).slice(0, 80), row.id],
+        "UPDATE event_outbox SET attempts = ?, status = ?, available_at = ?, claimed_by = NULL, claimed_until = NULL, last_error = ? WHERE id = ? AND status = 'pending' AND claimed_by = ?",
+        [
+          attempts,
+          dead ? 'dead' : 'pending',
+          later(backoffMs(attempts, cfg)),
+          String(code).slice(0, 80),
+          row.id,
+          runnerId,
+        ],
       ),
     );
+    if ((result?.changes ?? 0) === 0) return { dead: false, lost: true };
     return { dead };
   }
 
@@ -140,8 +155,12 @@ export function createOutbox({ store, clock = () => new Date(), newId = defaultN
     const rows = await runScoped(store, scope, (tx) =>
       tx.all('SELECT status, COUNT(*) AS n FROM event_outbox GROUP BY status', []),
     );
-    const out = { pending: 0, done: 0, dead: 0 };
+    const out = { pending: 0, done: 0, dead: 0, blocked: 0 };
     for (const row of rows) out[row.status] = Number(row.n);
+    const blocked = await runScoped(store, scope, (tx) =>
+      tx.get(`SELECT COUNT(*) AS n FROM event_outbox o WHERE ${BLOCKED}`, []),
+    );
+    out.blocked = Number(blocked?.n ?? 0);
     return out;
   }
 
