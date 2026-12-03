@@ -137,7 +137,9 @@ export function createCutover({
       for (const [index, table] of plan.tables.entries()) {
         const source = await sourceDigest(anchor, table);
         const copy = await target.digestOf(table);
-        if (source.count !== table.rows || copy.hex() !== source.hex()) {
+        // Compare digests at verify time (not the plan-time row count): writers may add rows
+        // between planning and the gate hold, and the copy reads whatever is present then.
+        if (copy.count !== source.count || copy.hex() !== source.hex()) {
           throw new CutoverError('verify_failed', `table ${table.name} does not match its source`, {
             table: table.name,
           });
